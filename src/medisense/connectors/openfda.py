@@ -1,5 +1,6 @@
 """OpenFDA Drug Labeling and FAERS Adverse Event API connector."""
 
+import html
 import re
 
 from medisense.connectors.base import CachedAPIClient
@@ -7,10 +8,201 @@ from medisense.schemas import (
     AdverseReactionSignal,
     FDADrugSafetyReport,
     NormalizedDrug,
+    SpecialPopulations,
     ToolTraceEntry,
 )
 
 OPENFDA_BASE = "https://api.fda.gov/drug"
+
+_HTML_TAG_RE = re.compile(r"<[a-zA-Z/!?][^>]*>")
+_WHITESPACE_RE = re.compile(r"[\s\u00a0]+")
+_SPACE_BEFORE_PUNCT_RE = re.compile(r"\s+([,;:\)\].])")
+
+_PARENT_HEADING_RE = re.compile(
+    r"^8(?:\.0)?\s+USE\s+IN\s+SPECIFIC\s+POPULATIONS\s*:?\s*",
+    re.IGNORECASE,
+)
+_NUMBERED_HEADING_RE = re.compile(
+    r"^(?:"
+    r"(?:\d+(?:\.\d+)*\.?\s+)(?:Pregnancy|Lactation|Nursing\s+Mothers|Pediatric\s+Use|Geriatric\s+Use|Use\s+in\s+Specific\s+Populations)\b\s*:?\s*"
+    r"|[1-9]\d?(?:\.\d+)+\.?(?:\s+(?=[A-Z])|\s*$)"
+    r")",
+    re.IGNORECASE,
+)
+_COLON_HEADING_RE = re.compile(
+    r"^(?:Pregnancy|Lactation|Nursing\s+Mothers|Pediatric\s+Use|Geriatric\s+Use|Use\s+in\s+Specific\s+Populations)\s*:\s*",
+    re.IGNORECASE,
+)
+_CAPS_HEADING_RE = re.compile(
+    r"^(?:PREGNANCY|LACTATION|NURSING\s+MOTHERS|PEDIATRIC\s+USE|GERIATRIC\s+USE|USE\s+IN\s+SPECIFIC\s+POPULATIONS)(?:\s+|$)"
+)
+_TITLE_HEADING_RE = re.compile(
+    r"^(?:Nursing\s+Mothers|Pediatric\s+Use|Geriatric\s+Use|Use\s+in\s+Specific\s+Populations)(?=\s+[A-Z0-9]|$)\s*"
+)
+_SUBHEADING_COLON_RE = re.compile(
+    r"^(?:Risk\s+Summary|Clinical\s+Considerations|Animal\s+Data|Human\s+Data|Data|Summary)\s*:\s*",
+    re.IGNORECASE,
+)
+_SUBHEADING_GLUED_RE = re.compile(
+    r"^(?:Risk\s+Summary|RISK\s+SUMMARY|Clinical\s+Considerations|CLINICAL\s+CONSIDERATIONS"
+    r"|Animal\s+Data|ANIMAL\s+DATA|Human\s+Data|HUMAN\s+DATA|Data|DATA|Summary|SUMMARY)"
+    r"(?=\s+[A-Z0-9]|$)\s*"
+)
+
+_ABBREVIATIONS = frozenset(
+    {
+        "dr.",
+        "mr.",
+        "mrs.",
+        "ms.",
+        "prof.",
+        "sr.",
+        "jr.",
+        "e.g.",
+        "i.e.",
+        "vs.",
+        "etc.",
+        "al.",
+        "fig.",
+        "no.",
+        "vol.",
+        "approx.",
+        "est.",
+        "incl.",
+        "ref.",
+        "sec.",
+        "ch.",
+        "pt.",
+        "pts.",
+        "wt.",
+        "u.s.",
+        "u.k.",
+        "u.s.a.",
+        "a.m.",
+        "p.m.",
+    }
+)
+_MULTI_DOT_ABBREV_RE = re.compile(r"^(?:[A-Za-z]\.){2,}$")
+_SENTENCE_BOUNDARY_RE = re.compile(r'([.!?][)"\'\]]*)\s+')
+_BULLET_SPLIT_RE = re.compile(r"\s*[•●▪]\s+")
+_LEADING_BULLET_RE = re.compile(r"^[•●▪]\s*")
+_HAS_LETTER_RE = re.compile(r"[A-Za-z]")
+_MIN_BULLET_LEN = 10
+
+
+def _strip_leading_heading(text: str) -> str:
+    prev: str | None = None
+    while prev != text:
+        prev = text
+        for pattern in (
+            _PARENT_HEADING_RE,
+            _NUMBERED_HEADING_RE,
+            _COLON_HEADING_RE,
+            _CAPS_HEADING_RE,
+            _TITLE_HEADING_RE,
+            _SUBHEADING_COLON_RE,
+            _SUBHEADING_GLUED_RE,
+        ):
+            text = pattern.sub("", text, count=1).lstrip()
+    return text
+
+
+def _is_non_breaking_dot(text: str, dot_end: int) -> bool:
+    """Return True when the period ending at dot_end belongs to an abbreviation."""
+    before = text[:dot_end]
+    last_space = max(before.rfind(" "), before.rfind("\t"), before.rfind("\n"))
+    token = before[last_space + 1 :].lstrip("([\"'")
+    if token.endswith(".") and len(token) > 1 and token[-2] in ")]\"'":
+        inner = token[:-1].rstrip(")]\"'")
+        if inner.endswith("."):
+            token = inner
+    if not token.endswith("."):
+        return False
+    return token.lower() in _ABBREVIATIONS or bool(_MULTI_DOT_ABBREV_RE.match(token))
+
+
+def _split_sentences(text: str) -> list[str]:
+    segments = [
+        _LEADING_BULLET_RE.sub("", seg).strip()
+        for seg in _BULLET_SPLIT_RE.split(text)
+        if seg.strip()
+    ]
+    sentences: list[str] = []
+    for segment in segments:
+        start = 0
+        for match in _SENTENCE_BOUNDARY_RE.finditer(segment):
+            punct = match.group(1)
+            punct_end = match.start() + len(punct)
+            if punct.startswith(".") and _is_non_breaking_dot(segment, match.start() + 1):
+                continue
+            chunk = segment[start:punct_end].strip()
+            if chunk:
+                sentences.append(chunk)
+            start = match.end()
+        tail = segment[start:].strip()
+        if tail:
+            sentences.append(tail)
+    return sentences
+
+
+def _truncate_word_boundary(text: str, max_len: int) -> str:
+    if len(text) <= max_len:
+        return text
+    if max_len <= 1:
+        return text[:max_len]
+    prefix = text[: max_len - 1]
+    cut = prefix.rfind(" ")
+    if cut > 0:
+        return f"{prefix[:cut].rstrip()}…"
+    return f"{prefix}…"
+
+
+def _is_meaningful_bullet(item: str) -> bool:
+    if not _HAS_LETTER_RE.search(item):
+        return False
+    return len(item) >= _MIN_BULLET_LEN or (len(item) >= 5 and item.endswith("."))
+
+
+def _to_bullets(
+    raw: str | list[str] | None,
+    max_items: int = 12,
+    max_len: int = 280,
+) -> list[str]:
+    """Clean OpenFDA label narrative into concise, deduplicated bullet items."""
+    if raw is None or max_items <= 0:
+        return []
+    if isinstance(raw, list):
+        joined = " ".join(str(v) for v in raw if v is not None)
+    else:
+        joined = str(raw)
+    if not joined or not joined.strip():
+        return []
+
+    cleaned = _HTML_TAG_RE.sub(" ", joined)
+    cleaned = html.unescape(cleaned)
+    cleaned = _WHITESPACE_RE.sub(" ", cleaned).strip()
+    cleaned = _SPACE_BEFORE_PUNCT_RE.sub(r"\1", cleaned)
+    cleaned = _strip_leading_heading(cleaned)
+    if not cleaned:
+        return []
+
+    bullets: list[str] = []
+    seen: set[str] = set()
+    for sentence in _split_sentences(cleaned):
+        item = sentence.strip()
+        if not _is_meaningful_bullet(item):
+            continue
+        key = item.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        bullets.append(_truncate_word_boundary(item, max_len))
+
+    if len(bullets) > max_items:
+        omitted = len(bullets) - max_items
+        noun = "item" if omitted == 1 else "items"
+        return [*bullets[:max_items], f"+{omitted} more {noun} on the full FDA label."]
+    return bullets
 
 
 def _excerpt(values: list[str] | None, max_chars: int = 650) -> str | None:
@@ -156,6 +348,15 @@ class OpenFDAConnector:
         adverse = _excerpt(label_record.get("adverse_reactions"), max_chars=650)
         interactions = _excerpt(label_record.get("drug_interactions"), max_chars=550)
         contraindications = _excerpt(label_record.get("contraindications"), max_chars=450)
+        special_populations = SpecialPopulations(
+            pregnancy=_to_bullets(label_record.get("pregnancy")),
+            lactation=(
+                _to_bullets(label_record.get("lactation"))
+                or _to_bullets(label_record.get("nursing_mothers"))
+            ),
+            pediatric=_to_bullets(label_record.get("pediatric_use")),
+            geriatric=_to_bullets(label_record.get("geriatric_use")),
+        )
 
         symptom_hits = _match_symptoms_against_text(
             symptoms or [],
@@ -179,6 +380,7 @@ class OpenFDAConnector:
                 adverse_reactions_summary=adverse,
                 drug_interactions_summary=interactions,
                 contraindications_summary=contraindications,
+                special_populations=special_populations,
                 faers_top_reactions=faers_signals,
                 symptom_label_matches=symptom_hits,
                 source_urls=source_urls,

@@ -1,0 +1,393 @@
+[
+  {
+    "id": "all_four_fields_present",
+    "label": {
+      "openfda": {
+        "brand_name": ["TESTMED"],
+        "generic_name": ["TESTGENERIC"],
+        "spl_id": ["spl-all-4"]
+      },
+      "pregnancy": [
+        "Available data on TESTMED in pregnant women are insufficient to identify a drug-associated risk. Animal reproduction studies showed no adverse developmental outcomes."
+      ],
+      "lactation": [
+        "There are no data on the presence of TESTMED in human milk. Consider the developmental and health benefits of breastfeeding."
+      ],
+      "pediatric_use": [
+        "Safety and effectiveness have been established in pediatric patients 6 years of age and older."
+      ],
+      "geriatric_use": [
+        "Clinical studies did not include sufficient numbers of subjects aged 65 and over to determine whether they respond differently."
+      ]
+    },
+    "expected": {
+      "pregnancy": [
+        "Available data on TESTMED in pregnant women are insufficient to identify a drug-associated risk.",
+        "Animal reproduction studies showed no adverse developmental outcomes."
+      ],
+      "lactation": [
+        "There are no data on the presence of TESTMED in human milk.",
+        "Consider the developmental and health benefits of breastfeeding."
+      ],
+      "pediatric": [
+        "Safety and effectiveness have been established in pediatric patients 6 years of age and older."
+      ],
+      "geriatric": [
+        "Clinical studies did not include sufficient numbers of subjects aged 65 and over to determine whether they respond differently."
+      ]
+    }
+  },
+  {
+    "id": "nursing_mothers_fallback",
+    "label": {
+      "openfda": {
+        "generic_name": ["OLDMED"]
+      },
+      "nursing_mothers": [
+        "8.3 Nursing Mothers It is not known whether OLDMED is excreted in human milk. Discontinue nursing or discontinue the drug."
+      ]
+    },
+    "expected": {
+      "pregnancy": [],
+      "lactation": [
+        "It is not known whether OLDMED is excreted in human milk.",
+        "Discontinue nursing or discontinue the drug."
+      ],
+      "pediatric": [],
+      "geriatric": []
+    }
+  },
+  {
+    "id": "lactation_empty_falls_back_to_nursing_mothers",
+    "label": {
+      "openfda": {
+        "generic_name": ["FALLBACKMED"]
+      },
+      "lactation": ["   "],
+      "nursing_mothers": [
+        "Caution should be exercised when administered to a nursing woman."
+      ]
+    },
+    "expected": {
+      "pregnancy": [],
+      "lactation": [
+        "Caution should be exercised when administered to a nursing woman."
+      ],
+      "pediatric": [],
+      "geriatric": []
+    }
+  },
+  {
+    "id": "all_fields_missing",
+    "label": {
+      "openfda": {
+        "generic_name": ["MINIMALMED"]
+      }
+    },
+    "expected": {
+      "pregnancy": [],
+      "lactation": [],
+      "pediatric": [],
+      "geriatric": []
+    }
+  },
+  {
+    "id": "empty_and_whitespace_only",
+    "label": {
+      "pregnancy": [""],
+      "lactation": ["   \n\t\u00a0  "],
+      "pediatric_use": [],
+      "geriatric_use": ["8.5 Geriatric Use"]
+    },
+    "expected": {
+      "pregnancy": [],
+      "lactation": [],
+      "pediatric": [],
+      "geriatric": []
+    }
+  },
+  {
+    "id": "section_numbers_and_headings",
+    "label": {
+      "pregnancy": [
+        "8 USE IN SPECIFIC POPULATIONS 8.1 Pregnancy Use only if the potential benefit justifies the potential risk to the fetus."
+      ],
+      "lactation": [
+        "8.2 LACTATION: Discontinue nursing or discontinue the drug based on clinical need."
+      ],
+      "pediatric_use": [
+        "PEDIATRIC USE Safety and effectiveness in pediatric patients have not been established."
+      ],
+      "geriatric_use": [
+        "8.5 Geriatric Use: No overall differences in safety were observed between older and younger subjects."
+      ]
+    },
+    "expected": {
+      "pregnancy": [
+        "Use only if the potential benefit justifies the potential risk to the fetus."
+      ],
+      "lactation": [
+        "Discontinue nursing or discontinue the drug based on clinical need."
+      ],
+      "pediatric": [
+        "Safety and effectiveness in pediatric patients have not been established."
+      ],
+      "geriatric": [
+        "No overall differences in safety were observed between older and younger subjects."
+      ]
+    }
+  },
+  {
+    "id": "inline_subheadings_at_start_and_mid_sentence",
+    "label": {
+      "pregnancy": [
+        "8.1 Pregnancy Risk Summary Available data with semaglutide use in pregnant women are insufficient. There are clinical considerations (see Clinical Considerations). Data from post-marketing studies are limited."
+      ],
+      "lactation": [
+        "Clinical Considerations Monitor the breastfed infant. Avoid Animal Data extrapolation."
+      ],
+      "pediatric_use": [
+        "Human Data Safety in pediatric patients has not been established."
+      ],
+      "geriatric_use": [
+        "Summary No overall differences in safety were observed."
+      ]
+    },
+    "expected": {
+      "pregnancy": [
+        "Available data with semaglutide use in pregnant women are insufficient.",
+        "There are clinical considerations (see Clinical Considerations).",
+        "Data from post-marketing studies are limited."
+      ],
+      "lactation": [
+        "Monitor the breastfed infant.",
+        "Avoid Animal Data extrapolation."
+      ],
+      "pediatric": [
+        "Safety in pediatric patients has not been established."
+      ],
+      "geriatric": [
+        "No overall differences in safety were observed."
+      ]
+    }
+  },
+  {
+    "id": "data_and_animal_data_subheadings",
+    "label": {
+      "pregnancy": [
+        "Data Animal Data: Embryofetal mortality occurred in rats."
+      ],
+      "lactation": [
+        "Data Available clinical studies showed no drug in human milk."
+      ]
+    },
+    "expected": {
+      "pregnancy": [
+        "Embryofetal mortality occurred in rats."
+      ],
+      "lactation": [
+        "Available clinical studies showed no drug in human milk."
+      ],
+      "pediatric": [],
+      "geriatric": []
+    }
+  },
+  {
+    "id": "html_tags_entities_and_nbsp",
+    "label": {
+      "pregnancy": [
+        "<p>8.1 Pregnancy</p><p>Avoid&nbsp;use&nbsp;in&#160;patients &lt;18 years &amp; monitor &ldquo;high-risk&rdquo; pregnancies.</p>"
+      ],
+      "pediatric_use": [
+        "<ul><li>Not&nbsp;approved for patients &lt;12&nbsp;years.</li><li>Monitor growth &amp; weight.</li></ul>"
+      ]
+    },
+    "expected": {
+      "pregnancy": [
+        "Avoid use in patients <18 years & monitor \u201chigh-risk\u201d pregnancies."
+      ],
+      "lactation": [],
+      "pediatric": [
+        "Not approved for patients <12 years.",
+        "Monitor growth & weight."
+      ],
+      "geriatric": []
+    }
+  },
+  {
+    "id": "stray_spaces_before_closing_punctuation",
+    "label": {
+      "pregnancy": [
+        "There are clinical considerations regarding diabetes (see Clinical Considerations ). Findings coincided with weight loss (see Data ) . Consult Dr. Smith (e.g. 0.5 mg daily ) ."
+      ]
+    },
+    "expected": {
+      "pregnancy": [
+        "There are clinical considerations regarding diabetes (see Clinical Considerations).",
+        "Findings coincided with weight loss (see Data).",
+        "Consult Dr. Smith (e.g. 0.5 mg daily)."
+      ],
+      "lactation": [],
+      "pediatric": [],
+      "geriatric": []
+    }
+  },
+  {
+    "id": "uncommon_medical_and_greek_entities",
+    "label": {
+      "pregnancy": [
+        "Area was 2.5 m&sup2; with &gamma;-glutamyl transferase &Delta; &ge;10 U/L and volume 3 cm&sup3;."
+      ],
+      "lactation": [
+        "Unknown entity &zzzzfakeentity; stays literal while &alpha;-tocopherol &amp; &beta;-blocker transfer is &plusmn;5%."
+      ]
+    },
+    "expected": {
+      "pregnancy": [
+        "Area was 2.5 m\u00b2 with \u03b3-glutamyl transferase \u0394 \u226510 U/L and volume 3 cm\u00b3."
+      ],
+      "lactation": [
+        "Unknown entity &zzzzfakeentity; stays literal while \u03b1-tocopherol & \u03b2-blocker transfer is \u00b15%."
+      ],
+      "pediatric": [],
+      "geriatric": []
+    }
+  },
+  {
+    "id": "abbreviations_and_decimals",
+    "label": {
+      "pregnancy": [
+        "Consult Dr. Smith before use, e.g. for dosing vs. placebo in the U.S. clinics (i.e. 0.5 mg daily). Discontinue if rash occurs."
+      ],
+      "pediatric_use": [
+        "Starting dose is 0.5 mg once daily, approx. 1.25 mg/kg max. Monitor closely."
+      ]
+    },
+    "expected": {
+      "pregnancy": [
+        "Consult Dr. Smith before use, e.g. for dosing vs. placebo in the U.S. clinics (i.e. 0.5 mg daily).",
+        "Discontinue if rash occurs."
+      ],
+      "lactation": [],
+      "pediatric": [
+        "Starting dose is 0.5 mg once daily, approx. 1.25 mg/kg max.",
+        "Monitor closely."
+      ],
+      "geriatric": []
+    }
+  },
+  {
+    "id": "exact_cap_12_items_and_truncation",
+    "label": {
+      "pregnancy": [
+        "n/a. Pregnant patients exposed during the first trimester require close monitoring of blood pressure, hepatic enzymes, renal clearance, serum electrolytes, fetal cardiac growth, amniotic fluid index, maternal glucose tolerance, and thyroid function throughout every clinical visit because systemic exposure accumulates slowly over multiple weeks of continuous therapy. Second warning sentence about maternal monitoring. Third warning sentence about fetal ultrasound checks. Fourth warning sentence about registry enrollment. Fifth warning sentence about dose adjustment. Sixth warning sentence about drug-drug interactions. Seventh warning sentence about labor and delivery. Eighth warning sentence about postpartum follow-up. Ninth warning sentence about glycemic control. Tenth warning sentence about ketoacidosis risk. Eleventh warning sentence about ocular exams. Twelfth warning sentence about congenital outcomes."
+      ]
+    },
+    "expected": {
+      "pregnancy": [
+        "Pregnant patients exposed during the first trimester require close monitoring of blood pressure, hepatic enzymes, renal clearance, serum electrolytes, fetal cardiac growth, amniotic fluid index, maternal glucose tolerance, and thyroid function throughout every clinical visit\u2026",
+        "Second warning sentence about maternal monitoring.",
+        "Third warning sentence about fetal ultrasound checks.",
+        "Fourth warning sentence about registry enrollment.",
+        "Fifth warning sentence about dose adjustment.",
+        "Sixth warning sentence about drug-drug interactions.",
+        "Seventh warning sentence about labor and delivery.",
+        "Eighth warning sentence about postpartum follow-up.",
+        "Ninth warning sentence about glycemic control.",
+        "Tenth warning sentence about ketoacidosis risk.",
+        "Eleventh warning sentence about ocular exams.",
+        "Twelfth warning sentence about congenital outcomes."
+      ],
+      "lactation": [],
+      "pediatric": [],
+      "geriatric": []
+    }
+  },
+  {
+    "id": "just_over_cap_13_items",
+    "label": {
+      "pregnancy": [
+        "Sentence one about pregnancy risk. Sentence two about maternal monitoring. Sentence three about fetal ultrasound checks. Sentence four about registry enrollment. Sentence five about dose adjustment. Sentence six about drug interactions. Sentence seven about labor and delivery. Sentence eight about postpartum follow-up. Sentence nine about glycemic control. Sentence ten about ketoacidosis risk. Sentence eleven about ocular exams. Sentence twelve about congenital outcomes. Sentence thirteen about animal data."
+      ]
+    },
+    "expected": {
+      "pregnancy": [
+        "Sentence one about pregnancy risk.",
+        "Sentence two about maternal monitoring.",
+        "Sentence three about fetal ultrasound checks.",
+        "Sentence four about registry enrollment.",
+        "Sentence five about dose adjustment.",
+        "Sentence six about drug interactions.",
+        "Sentence seven about labor and delivery.",
+        "Sentence eight about postpartum follow-up.",
+        "Sentence nine about glycemic control.",
+        "Sentence ten about ketoacidosis risk.",
+        "Sentence eleven about ocular exams.",
+        "Sentence twelve about congenital outcomes.",
+        "+1 more item on the full FDA label."
+      ],
+      "lactation": [],
+      "pediatric": [],
+      "geriatric": []
+    }
+  },
+  {
+    "id": "well_over_cap_15_items",
+    "label": {
+      "pregnancy": [
+        "Sentence one about pregnancy risk. Sentence two about maternal monitoring. Sentence three about fetal ultrasound checks. Sentence four about registry enrollment. Sentence five about dose adjustment. Sentence six about drug interactions. Sentence seven about labor and delivery. Sentence eight about postpartum follow-up. Sentence nine about glycemic control. Sentence ten about ketoacidosis risk. Sentence eleven about ocular exams. Sentence twelve about congenital outcomes. Sentence thirteen about animal data. Sentence fourteen about rabbit studies. Sentence fifteen about primate studies."
+      ]
+    },
+    "expected": {
+      "pregnancy": [
+        "Sentence one about pregnancy risk.",
+        "Sentence two about maternal monitoring.",
+        "Sentence three about fetal ultrasound checks.",
+        "Sentence four about registry enrollment.",
+        "Sentence five about dose adjustment.",
+        "Sentence six about drug interactions.",
+        "Sentence seven about labor and delivery.",
+        "Sentence eight about postpartum follow-up.",
+        "Sentence nine about glycemic control.",
+        "Sentence ten about ketoacidosis risk.",
+        "Sentence eleven about ocular exams.",
+        "Sentence twelve about congenital outcomes.",
+        "+3 more items on the full FDA label."
+      ],
+      "lactation": [],
+      "pediatric": [],
+      "geriatric": []
+    }
+  },
+  {
+    "id": "short_meaningful_statements",
+    "label": {
+      "pregnancy": ["No data."],
+      "lactation": ["None."],
+      "pediatric_use": ["n/a.", "1.", "No data. Monitor growth closely."]
+    },
+    "expected": {
+      "pregnancy": ["No data."],
+      "lactation": ["None."],
+      "pediatric": ["No data.", "Monitor growth closely."],
+      "geriatric": []
+    }
+  },
+  {
+    "id": "duplicate_sentences",
+    "label": {
+      "geriatric_use": [
+        "Start at the low end of the dosing range. Monitor renal function closely. Start at the low end of the dosing range. start at the low end of the dosing range."
+      ]
+    },
+    "expected": {
+      "pregnancy": [],
+      "lactation": [],
+      "pediatric": [],
+      "geriatric": [
+        "Start at the low end of the dosing range.",
+        "Monitor renal function closely."
+      ]
+    }
+  }
+]

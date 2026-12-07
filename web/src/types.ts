@@ -10,6 +10,7 @@ export type {
   RedFlagMatch,
   RedFlagResult,
   SourceStatus,
+  SpecialPopulations,
   ToolTraceEntry,
 } from "../worker/types";
 

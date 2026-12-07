@@ -5,6 +5,23 @@ interface DrugSafetyPanelProps {
   reports: FDADrugSafetyReport[];
 }
 
+export function PopulationCard({ label, items }: { label: string; items: string[] }) {
+  if (items.length === 0) return null;
+
+  return (
+    <details className="rounded-md border border-[#E5E7EB] bg-[#F8F9FA] p-3.5">
+      <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wide text-[#374151] hover:text-[#0F766E]">
+        {label} ({items.length})
+      </summary>
+      <ul className="mt-2 max-w-[68ch] list-disc space-y-1.5 pl-4 text-sm leading-relaxed text-[#1F2937]">
+        {items.map((item, i) => (
+          <li key={`${label}-${i}`}>{item}</li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 function BulletGroup({
   title,
   rawText,
@@ -118,6 +135,17 @@ export function DrugSafetyPanel({ reports }: DrugSafetyPanelProps) {
       {reports.map((report, idx) => {
         const boxedBullets = extractFdaBullets(report.boxed_warning, 3);
         const totalFaers = report.faers_top_reactions.reduce((acc, s) => acc + s.report_count, 0);
+        const sp = report.special_populations ?? {
+          pregnancy: [],
+          lactation: [],
+          pediatric: [],
+          geriatric: [],
+        };
+        const hasSpecialPopulations =
+          sp.pregnancy.length > 0 ||
+          sp.lactation.length > 0 ||
+          sp.pediatric.length > 0 ||
+          sp.geriatric.length > 0;
 
         return (
           <article
@@ -258,6 +286,25 @@ export function DrugSafetyPanel({ reports }: DrugSafetyPanelProps) {
                   </div>
                 )}
               </div>
+            </div>
+
+            {/* Special Populations (Pregnancy, Lactation, Pediatric, Geriatric) */}
+            <div className="mt-5 space-y-2.5">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-[#374151]">
+                Special Populations (FDA Label)
+              </h3>
+              {hasSpecialPopulations ? (
+                <div className="grid items-start gap-3 md:grid-cols-2">
+                  <PopulationCard label="Pregnancy" items={sp.pregnancy} />
+                  <PopulationCard label="Lactation" items={sp.lactation} />
+                  <PopulationCard label="Pediatric Use" items={sp.pediatric} />
+                  <PopulationCard label="Geriatric Use" items={sp.geriatric} />
+                </div>
+              ) : (
+                <p className="rounded-md border border-[#E5E7EB] bg-[#F8F9FA] px-3.5 py-2.5 text-xs text-[#4B5563]">
+                  Not stated on this label.
+                </p>
+              )}
             </div>
           </article>
         );

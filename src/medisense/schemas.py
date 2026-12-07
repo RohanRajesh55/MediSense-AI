@@ -58,6 +58,15 @@ class AdverseReactionSignal(BaseModel):
     report_count: int
 
 
+class SpecialPopulations(BaseModel):
+    """Structured OpenFDA special-population label guidance bullet lists."""
+
+    pregnancy: list[str] = Field(default_factory=list)
+    lactation: list[str] = Field(default_factory=list)
+    pediatric: list[str] = Field(default_factory=list)
+    geriatric: list[str] = Field(default_factory=list)
+
+
 class FDADrugSafetyReport(BaseModel):
     """Combined OpenFDA drug label safety excerpts and FAERS signal counts."""
 
@@ -71,6 +80,7 @@ class FDADrugSafetyReport(BaseModel):
     adverse_reactions_summary: str | None = None
     drug_interactions_summary: str | None = None
     contraindications_summary: str | None = None
+    special_populations: SpecialPopulations = Field(default_factory=SpecialPopulations)
     faers_top_reactions: list[AdverseReactionSignal] = Field(default_factory=list)
     symptom_label_matches: list[str] = Field(default_factory=list)
     faers_caveat: str = FAERS_CAVEAT

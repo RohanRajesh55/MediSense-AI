@@ -1,10 +1,11 @@
-import { FAERS_CAVEAT } from "./safety";
+import { FAERS_CAVEAT } from "./safety.ts";
 import type {
   AdverseReactionSignal,
   ClinicalTrialSummary,
   FDADrugSafetyReport,
   NormalizedDrug,
   PubMedArticle,
+  SpecialPopulations,
   ToolTraceEntry,
 } from "./types";
 
@@ -279,6 +280,312 @@ export async function normalizeDrug(
   };
 }
 
+const HTML_TAG_RE = /<[a-zA-Z/!?][^>]*>/g;
+const WHITESPACE_RE = /[\s\u00a0]+/g;
+const SPACE_BEFORE_PUNCT_RE = /\s+([,;:\)\].])/g;
+
+const PARENT_HEADING_RE = /^8(?:\.0)?\s+USE\s+IN\s+SPECIFIC\s+POPULATIONS\s*:?\s*/i;
+const NUMBERED_HEADING_RE =
+  /^(?:(?:\d+(?:\.\d+)*\.?\s+)(?:Pregnancy|Lactation|Nursing\s+Mothers|Pediatric\s+Use|Geriatric\s+Use|Use\s+in\s+Specific\s+Populations)\b\s*:?\s*|[1-9]\d?(?:\.\d+)+\.?(?:\s+(?=[A-Z])|\s*$))/i;
+const COLON_HEADING_RE =
+  /^(?:Pregnancy|Lactation|Nursing\s+Mothers|Pediatric\s+Use|Geriatric\s+Use|Use\s+in\s+Specific\s+Populations)\s*:\s*/i;
+const CAPS_HEADING_RE =
+  /^(?:PREGNANCY|LACTATION|NURSING\s+MOTHERS|PEDIATRIC\s+USE|GERIATRIC\s+USE|USE\s+IN\s+SPECIFIC\s+POPULATIONS)(?:\s+|$)/;
+const TITLE_HEADING_RE =
+  /^(?:Nursing\s+Mothers|Pediatric\s+Use|Geriatric\s+Use|Use\s+in\s+Specific\s+Populations)(?=\s+[A-Z0-9]|$)\s*/;
+const SUBHEADING_COLON_RE =
+  /^(?:Risk\s+Summary|Clinical\s+Considerations|Animal\s+Data|Human\s+Data|Data|Summary)\s*:\s*/i;
+const SUBHEADING_GLUED_RE =
+  /^(?:Risk\s+Summary|RISK\s+SUMMARY|Clinical\s+Considerations|CLINICAL\s+CONSIDERATIONS|Animal\s+Data|ANIMAL\s+DATA|Human\s+Data|HUMAN\s+DATA|Data|DATA|Summary|SUMMARY)(?=\s+[A-Z0-9]|$)\s*/;
+
+const ABBREVIATIONS = new Set([
+  "dr.",
+  "mr.",
+  "mrs.",
+  "ms.",
+  "prof.",
+  "sr.",
+  "jr.",
+  "e.g.",
+  "i.e.",
+  "vs.",
+  "etc.",
+  "al.",
+  "fig.",
+  "no.",
+  "vol.",
+  "approx.",
+  "est.",
+  "incl.",
+  "ref.",
+  "sec.",
+  "ch.",
+  "pt.",
+  "pts.",
+  "wt.",
+  "u.s.",
+  "u.k.",
+  "u.s.a.",
+  "a.m.",
+  "p.m.",
+]);
+const MULTI_DOT_ABBREV_RE = /^(?:[A-Za-z]\.){2,}$/;
+const SENTENCE_BOUNDARY_RE = /([.!?][)"'\]]*)\s+/g;
+const BULLET_SPLIT_RE = /\s*[•●▪]\s+/;
+const LEADING_BULLET_RE = /^[•●▪]\s*/;
+const HAS_LETTER_RE = /[A-Za-z]/;
+const MIN_BULLET_LEN = 10;
+
+const HTML_ENTITIES: Record<string, string> = {
+  nbsp: "\u00a0",
+  amp: "&",
+  AMP: "&",
+  lt: "<",
+  LT: "<",
+  gt: ">",
+  GT: ">",
+  quot: '"',
+  QUOT: '"',
+  apos: "'",
+  ndash: "\u2013",
+  mdash: "\u2014",
+  lsquo: "\u2018",
+  rsquo: "\u2019",
+  ldquo: "\u201c",
+  rdquo: "\u201d",
+  laquo: "\u00ab",
+  raquo: "\u00bb",
+  sbquo: "\u201a",
+  bdquo: "\u201e",
+  lsaquo: "\u2039",
+  rsaquo: "\u203a",
+  bull: "\u2022",
+  hellip: "\u2026",
+  reg: "\u00ae",
+  trade: "\u2122",
+  copy: "\u00a9",
+  sect: "\u00a7",
+  para: "\u00b6",
+  dagger: "\u2020",
+  Dagger: "\u2021",
+  deg: "\u00b0",
+  plusmn: "\u00b1",
+  sup1: "\u00b9",
+  sup2: "\u00b2",
+  sup3: "\u00b3",
+  frac14: "\u00bc",
+  frac12: "\u00bd",
+  frac34: "\u00be",
+  times: "\u00d7",
+  divide: "\u00f7",
+  middot: "\u00b7",
+  sdot: "\u22c5",
+  permil: "\u2030",
+  prime: "\u2032",
+  Prime: "\u2033",
+  asymp: "\u2248",
+  equiv: "\u2261",
+  sim: "\u223c",
+  infin: "\u221e",
+  radic: "\u221a",
+  prop: "\u221d",
+  le: "\u2264",
+  ge: "\u2265",
+  ne: "\u2260",
+  larr: "\u2190",
+  uarr: "\u2191",
+  rarr: "\u2192",
+  darr: "\u2193",
+  harr: "\u2194",
+  micro: "\u00b5",
+  Alpha: "\u0391",
+  Beta: "\u0392",
+  Gamma: "\u0393",
+  Delta: "\u0394",
+  Epsilon: "\u0395",
+  Zeta: "\u0396",
+  Eta: "\u0397",
+  Theta: "\u0398",
+  Iota: "\u0399",
+  Kappa: "\u039a",
+  Lambda: "\u039b",
+  Mu: "\u039c",
+  Nu: "\u039d",
+  Xi: "\u039e",
+  Omicron: "\u039f",
+  Pi: "\u03a0",
+  Rho: "\u03a1",
+  Sigma: "\u03a3",
+  Tau: "\u03a4",
+  Upsilon: "\u03a5",
+  Phi: "\u03a6",
+  Chi: "\u03a7",
+  Psi: "\u03a8",
+  Omega: "\u03a9",
+  alpha: "\u03b1",
+  beta: "\u03b2",
+  gamma: "\u03b3",
+  delta: "\u03b4",
+  epsilon: "\u03b5",
+  zeta: "\u03b6",
+  eta: "\u03b7",
+  theta: "\u03b8",
+  iota: "\u03b9",
+  kappa: "\u03ba",
+  lambda: "\u03bb",
+  mu: "\u03bc",
+  nu: "\u03bd",
+  xi: "\u03be",
+  omicron: "\u03bf",
+  pi: "\u03c0",
+  rho: "\u03c1",
+  sigmaf: "\u03c2",
+  sigma: "\u03c3",
+  tau: "\u03c4",
+  upsilon: "\u03c5",
+  phi: "\u03c6",
+  chi: "\u03c7",
+  psi: "\u03c8",
+  omega: "\u03c9",
+  thinsp: "\u2009",
+  ensp: "\u2002",
+  emsp: "\u2003",
+};
+
+function decodeHtmlEntities(text: string): string {
+  return text.replace(
+    /&(?:#(\d+)|#x([0-9a-fA-F]+)|([a-zA-Z][a-zA-Z0-9]*));/g,
+    (full, dec?: string, hex?: string, named?: string) => {
+      if (dec) {
+        const cp = Number.parseInt(dec, 10);
+        return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : full;
+      }
+      if (hex) {
+        const cp = Number.parseInt(hex, 16);
+        return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : full;
+      }
+      if (named) {
+        return HTML_ENTITIES[named] ?? full;
+      }
+      return full;
+    },
+  );
+}
+
+function stripLeadingHeading(text: string): string {
+  let current = text;
+  let prev: string | null = null;
+  while (prev !== current) {
+    prev = current;
+    for (const pattern of [
+      PARENT_HEADING_RE,
+      NUMBERED_HEADING_RE,
+      COLON_HEADING_RE,
+      CAPS_HEADING_RE,
+      TITLE_HEADING_RE,
+      SUBHEADING_COLON_RE,
+      SUBHEADING_GLUED_RE,
+    ]) {
+      current = current.replace(pattern, "").trimStart();
+    }
+  }
+  return current;
+}
+
+function isNonBreakingDot(text: string, dotEnd: number): boolean {
+  const before = text.slice(0, dotEnd);
+  const lastSpace = Math.max(before.lastIndexOf(" "), before.lastIndexOf("\t"), before.lastIndexOf("\n"));
+  let token = before.slice(lastSpace + 1).replace(/^[(\["']+/, "");
+  if (token.endsWith(".") && token.length > 1 && ')]"\''.includes(token[token.length - 2])) {
+    const inner = token.slice(0, -1).replace(/[)\]"']+$/, "");
+    if (inner.endsWith(".")) {
+      token = inner;
+    }
+  }
+  if (!token.endsWith(".")) return false;
+  return ABBREVIATIONS.has(token.toLowerCase()) || MULTI_DOT_ABBREV_RE.test(token);
+}
+
+function splitSentences(text: string): string[] {
+  const segments = text
+    .split(BULLET_SPLIT_RE)
+    .map((seg) => seg.replace(LEADING_BULLET_RE, "").trim())
+    .filter(Boolean);
+
+  const sentences: string[] = [];
+  for (const segment of segments) {
+    let start = 0;
+    for (const match of segment.matchAll(SENTENCE_BOUNDARY_RE)) {
+      const idx = match.index ?? 0;
+      const punct = match[1];
+      const punctEnd = idx + punct.length;
+      if (punct.startsWith(".") && isNonBreakingDot(segment, idx + 1)) {
+        continue;
+      }
+      const chunk = segment.slice(start, punctEnd).trim();
+      if (chunk) sentences.push(chunk);
+      start = idx + match[0].length;
+    }
+    const tail = segment.slice(start).trim();
+    if (tail) sentences.push(tail);
+  }
+  return sentences;
+}
+
+function truncateWordBoundary(text: string, maxLen: number): string {
+  if (text.length <= maxLen) return text;
+  if (maxLen <= 1) return text.slice(0, maxLen);
+  const prefix = text.slice(0, maxLen - 1);
+  const cut = prefix.lastIndexOf(" ");
+  if (cut > 0) {
+    return `${prefix.slice(0, cut).trimEnd()}…`;
+  }
+  return `${prefix}…`;
+}
+
+function isMeaningfulBullet(item: string): boolean {
+  if (!HAS_LETTER_RE.test(item)) return false;
+  return item.length >= MIN_BULLET_LEN || (item.length >= 5 && item.endsWith("."));
+}
+
+export function toBullets(
+  raw: string | string[] | null | undefined,
+  maxItems = 12,
+  maxLen = 280,
+): string[] {
+  if (raw == null || maxItems <= 0) return [];
+  const joined = Array.isArray(raw)
+    ? raw.filter((v) => v !== null && v !== undefined).map(String).join(" ")
+    : String(raw);
+  if (!joined || !joined.trim()) return [];
+
+  let cleaned = joined.replace(HTML_TAG_RE, " ");
+  cleaned = decodeHtmlEntities(cleaned);
+  cleaned = cleaned.replace(WHITESPACE_RE, " ").trim();
+  cleaned = cleaned.replace(SPACE_BEFORE_PUNCT_RE, "$1");
+  cleaned = stripLeadingHeading(cleaned);
+  if (!cleaned) return [];
+
+  const bullets: string[] = [];
+  const seen = new Set<string>();
+  for (const sentence of splitSentences(cleaned)) {
+    const item = sentence.trim();
+    if (!isMeaningfulBullet(item)) {
+      continue;
+    }
+    const key = item.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    bullets.push(truncateWordBoundary(item, maxLen));
+  }
+  if (bullets.length > maxItems) {
+    const omitted = bullets.length - maxItems;
+    const noun = omitted === 1 ? "item" : "items";
+    return [...bullets.slice(0, maxItems), `+${omitted} more ${noun} on the full FDA label.`];
+  }
+  return bullets;
+}
+
 function excerpt(values?: string[], maxChars = 650): string | null {
   if (!values || values.length === 0) return null;
   const joined = values.join(" ").replace(/\s+/g, " ").trim();
@@ -312,6 +619,11 @@ export async function lookupDrugSafety(
     adverse_reactions?: string[];
     drug_interactions?: string[];
     contraindications?: string[];
+    pregnancy?: string[];
+    lactation?: string[];
+    nursing_mothers?: string[];
+    pediatric_use?: string[];
+    geriatric_use?: string[];
   }
 
   let labelRecord: OpenFDALabelRecord | null = null;
@@ -363,6 +675,14 @@ export async function lookupDrugSafety(
   const adverse = excerpt(labelRecord?.adverse_reactions, 650);
   const interactions = excerpt(labelRecord?.drug_interactions, 550);
   const contraindications = excerpt(labelRecord?.contraindications, 450);
+  const lactationPrimary = toBullets(labelRecord?.lactation);
+  const specialPopulations: SpecialPopulations = {
+    pregnancy: toBullets(labelRecord?.pregnancy),
+    lactation:
+      lactationPrimary.length > 0 ? lactationPrimary : toBullets(labelRecord?.nursing_mothers),
+    pediatric: toBullets(labelRecord?.pediatric_use),
+    geriatric: toBullets(labelRecord?.geriatric_use),
+  };
 
   const combinedLabel = [boxed, ...warningsList, adverse, contraindications]
     .filter(Boolean)
@@ -400,6 +720,7 @@ export async function lookupDrugSafety(
       adverse_reactions_summary: adverse,
       drug_interactions_summary: interactions,
       contraindications_summary: contraindications,
+      special_populations: specialPopulations,
       faers_top_reactions: faersSignals,
       symptom_label_matches: symptomMatches,
       faers_caveat: FAERS_CAVEAT,
