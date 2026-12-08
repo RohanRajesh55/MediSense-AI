@@ -42,6 +42,35 @@ function errorJson(
   return json({ error: { code, message } }, status, requestId);
 }
 
+class RequestBodyError extends Error {}
+
+/**
+ * Parse a JSON request body and require a plain (non-array) object.
+ * Throws RequestBodyError for empty bodies, malformed JSON, or non-object payloads so
+ * routes can answer 400 VALIDATION_ERROR instead of falling through to the 500 handler.
+ */
+async function readJsonObject(request: Request): Promise<Record<string, unknown>> {
+  let raw: string;
+  try {
+    raw = await request.text();
+  } catch {
+    throw new RequestBodyError("Request body could not be read.");
+  }
+  if (!raw.trim()) {
+    throw new RequestBodyError("Request body must be a JSON object.");
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new RequestBodyError("Request body is not valid JSON.");
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new RequestBodyError("Request body must be a JSON object.");
+  }
+  return parsed as Record<string, unknown>;
+}
+
 function validateStringList(
   value: unknown,
   field: string,
@@ -151,7 +180,7 @@ export default {
       }
 
       if (request.method === "POST" && pathname === "/api/v1/red-flags") {
-        const body = (await request.json()) as { symptoms?: unknown; context_text?: unknown };
+        const body = await readJsonObject(request);
         let symptoms: string[];
         let contextText = "";
         try {
@@ -174,11 +203,7 @@ export default {
       }
 
       if (request.method === "POST" && pathname === "/api/v1/verify-citations") {
-        const body = (await request.json()) as {
-          text?: unknown;
-          verified_registry?: unknown;
-          require_disclaimer?: unknown;
-        };
+        const body = await readJsonObject(request);
         let text = "";
         let registry: string[] = [];
         try {
@@ -203,12 +228,7 @@ export default {
       }
 
       if (request.method === "POST" && pathname === "/api/v1/evidence-brief") {
-        const body = (await request.json()) as {
-          symptoms?: unknown;
-          medications?: unknown;
-          condition?: unknown;
-          context_text?: unknown;
-        };
+        const body = await readJsonObject(request);
 
         let symptoms: string[] = [];
         let medications: string[] = [];
@@ -429,6 +449,9 @@ export default {
 
       return errorJson("NOT_FOUND", "Endpoint not found.", 404, requestId);
     } catch (err) {
+      if (err instanceof RequestBodyError) {
+        return errorJson("VALIDATION_ERROR", err.message, 400, requestId);
+      }
       console.error(
         JSON.stringify({
           message: "api unhandled error",
