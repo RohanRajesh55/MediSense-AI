@@ -81,6 +81,36 @@ try {
     assert.deepEqual(report.special_populations, c.expected, c.id);
   }
 
+  globalThis.fetch = async (input: RequestInfo | URL) => {
+    const url = String(input);
+    const body = url.includes("/drug/label.json")
+      ? { results: [{ warnings: ["TRASH, PAINT, STITCH, and GASTRIC; severe stomach__pain and nausea."] }] }
+      : {
+          results: [
+            { term: "PAIN IN EXTREMITY", count: 12 },
+            { term: "NAUSEA", count: 8 },
+            { term: "GASTROINTESTINAL HAEMORRHAGE", count: 3 },
+          ],
+        };
+    return new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+  const symptomResult = await lookupDrugSafety(makeMockD1(), TEST_DRUG, [
+    "rash",
+    "pain",
+    "itch",
+    "gas",
+    " stomach__pain ",
+    "nausea",
+  ]);
+  assert.deepEqual(symptomResult.report.symptom_label_matches, [
+    "pain (FDA label & FAERS)",
+    "stomach pain (FDA label)",
+    "nausea (FDA label & FAERS)",
+  ]);
+
   // 404 response returns four empty lists and trace status "empty"
   globalThis.fetch = async () =>
     new Response(JSON.stringify({ error: { code: "NOT_FOUND" } }), {

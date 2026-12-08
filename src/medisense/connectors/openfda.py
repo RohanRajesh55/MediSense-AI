@@ -16,6 +16,7 @@ OPENFDA_BASE = "https://api.fda.gov/drug"
 
 _HTML_TAG_RE = re.compile(r"<[a-zA-Z/!?][^>]*>")
 _WHITESPACE_RE = re.compile(r"[\s\u00a0]+")
+_SYMPTOM_WHITESPACE_RE = re.compile(r"[\s_]+")
 _SPACE_BEFORE_PUNCT_RE = re.compile(r"\s+([,;:\)\].])")
 _SPACE_AFTER_OPEN_PAREN_RE = re.compile(r"\(\s+")
 
@@ -220,6 +221,15 @@ def _excerpt(values: list[str] | None, max_chars: int = 650) -> str | None:
     return f"{clipped}..."
 
 
+def _normalize_symptom_text(value: str) -> str:
+    return _SYMPTOM_WHITESPACE_RE.sub(" ", value).strip().lower()
+
+
+def _contains_word_phrase(text: str, phrase: str) -> bool:
+    pattern = rf"(?<![a-z0-9]){re.escape(phrase)}(?![a-z0-9])"
+    return re.search(pattern, text) is not None
+
+
 def _match_symptoms_against_text(
     symptoms: list[str],
     narrative_parts: list[str | None],
@@ -228,16 +238,20 @@ def _match_symptoms_against_text(
     """Identify reported symptoms mentioned in FDA label text or top FAERS reactions."""
     if not symptoms:
         return []
-    combined_label = " ".join(p.lower() for p in narrative_parts if p)
-    faers_names = [sig.term.lower() for sig in faers_terms]
+    combined_label = _normalize_symptom_text(" ".join(p for p in narrative_parts if p))
+    faers_names = [_normalize_symptom_text(sig.term) for sig in faers_terms]
     matched: list[str] = []
 
     for sym in symptoms:
-        clean = sym.replace("_", " ").strip().lower()
+        clean = _normalize_symptom_text(sym)
         if not clean:
             continue
-        in_label = clean in combined_label
-        in_faers = any(clean in f or f in clean for f in faers_names)
+        in_label = _contains_word_phrase(combined_label, clean)
+        in_faers = any(
+            _contains_word_phrase(f, clean) or _contains_word_phrase(clean, f)
+            for f in faers_names
+            if f
+        )
         if in_label or in_faers:
             sources: list[str] = []
             if in_label:

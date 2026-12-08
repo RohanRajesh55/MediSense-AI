@@ -140,6 +140,48 @@ async def test_lite_cli_shares_connector_contract_with_core(
         lite_drug["normalized"]["ingredient"]
         == core_brief.drug_safety_reports[0].normalized.ingredient_name
     )
+    assert (
+        lite_drug["symptom_label_matches"]
+        == core_brief.drug_safety_reports[0].symptom_label_matches
+    )
     assert [t["nct_id"] for t in lite_trials] == [t.nct_id for t in core_brief.clinical_trials]
     assert [p["pmid"] for p in lite_pubmed] == [p.pmid for p in core_brief.pubmed_articles]
+
+
+def test_lite_symptom_matches_require_word_boundaries(monkeypatch) -> None:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("medisense_lite", LITE_CLI)
+    assert spec and spec.loader
+    lite = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(lite)
+
+    monkeypatch.setattr(
+        lite,
+        "_normalize_drug",
+        lambda med, cache: {"ingredient": "testmed", "rxcui": "999999"},
+    )
+
+    def fake_http_get_json(url, params=None, cache=None):
+        if url.endswith("/drug/label.json"):
+            label_text = "TRASH, PAINT, STITCH, and GASTRIC; severe stomach__pain and nausea."
+            return {"results": [{"warnings": [label_text]}]}
+        return {
+            "results": [
+                {"term": "PAIN IN EXTREMITY", "count": 12},
+                {"term": "NAUSEA", "count": 8},
+                {"term": "GASTROINTESTINAL HAEMORRHAGE", "count": 3},
+            ]
+        }
+
+    monkeypatch.setattr(lite, "_http_get_json", fake_http_get_json)
+    report = lite._drug_safety(
+        "testmed", ["rash", "pain", "itch", "gas", " stomach__pain ", "nausea"], None
+    )
+
+    assert report["symptom_label_matches"] == [
+        "pain (FDA label & FAERS)",
+        "stomach pain (FDA label)",
+        "nausea (FDA label & FAERS)",
+    ]
 

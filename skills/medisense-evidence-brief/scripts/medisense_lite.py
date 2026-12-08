@@ -478,6 +478,38 @@ def _normalize_drug(name: str, cache: LiteCache) -> dict[str, Any]:
     }
 
 
+def _normalize_symptom_text(value: str) -> str:
+    return re.sub(r"[\s_]+", " ", value).strip().lower()
+
+
+def _contains_word_phrase(text: str, phrase: str) -> bool:
+    return re.search(rf"(?<![a-z0-9]){re.escape(phrase)}(?![a-z0-9])", text) is not None
+
+
+def _match_symptoms_against_text(
+    symptoms: list[str], narrative_parts: list[str | None], faers_terms: list[dict[str, Any]]
+) -> list[str]:
+    combined_label = _normalize_symptom_text(" ".join(p for p in narrative_parts if p))
+    faers_names = [_normalize_symptom_text(str(signal.get("term") or "")) for signal in faers_terms]
+    matched: list[str] = []
+    for symptom in symptoms:
+        clean = _normalize_symptom_text(symptom)
+        if not clean:
+            continue
+        in_label = _contains_word_phrase(combined_label, clean)
+        in_faers = any(
+            _contains_word_phrase(term, clean) or _contains_word_phrase(clean, term)
+            for term in faers_names
+            if term
+        )
+        if in_label or in_faers:
+            sources = [
+                name for name, found in (("FDA label", in_label), ("FAERS", in_faers)) if found
+            ]
+            matched.append(f"{clean} ({' & '.join(sources)})")
+    return matched
+
+
 def _drug_safety(med: str, symptoms: list[str], cache: LiteCache) -> dict[str, Any]:
     norm = _normalize_drug(med, cache)
     ing = norm["ingredient"]
@@ -515,11 +547,17 @@ def _drug_safety(med: str, symptoms: list[str], cache: LiteCache) -> dict[str, A
     boxed = " ".join((rec or {}).get("boxed_warning") or [])[:500] or None
     warn_raw = (rec or {}).get("warnings_and_cautions") or (rec or {}).get("warnings") or []
     warnings = " ".join(warn_raw)[:500] or None
+    adverse = " ".join((rec or {}).get("adverse_reactions") or [])[:500] or None
+    contraindications = " ".join((rec or {}).get("contraindications") or [])[:500] or None
+    symptom_matches = _match_symptoms_against_text(
+        symptoms, [boxed, warnings, adverse, contraindications], faers
+    )
     return {
         "normalized": norm,
         "boxed_warning": boxed,
         "warnings_excerpt": warnings,
         "faers_top_reactions": faers,
+        "symptom_label_matches": symptom_matches,
         "faers_caveat": FAERS_CAVEAT,
         "queried_symptoms": symptoms,
     }

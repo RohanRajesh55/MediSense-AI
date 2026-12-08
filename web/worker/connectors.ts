@@ -12,6 +12,15 @@ import type {
 const USER_AGENT = "MediSense-AI/2.0 (+https://github.com/RohanRajesh55/MediSense-AI)";
 const PUBMED_EMAIL = "medisense-oss@users.noreply.github.com";
 
+function normalizeSymptomText(value: string): string {
+  return value.replace(/[\s_]+/g, " ").trim().toLowerCase();
+}
+
+function containsWordPhrase(text: string, phrase: string): boolean {
+  const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![a-z0-9])${escaped}(?![a-z0-9])`).test(text);
+}
+
 async function sha256Hex(input: string): Promise<string> {
   const data = new TextEncoder().encode(input);
   const digest = await crypto.subtle.digest("SHA-256", data);
@@ -694,17 +703,18 @@ export async function lookupDrugSafety(
     geriatric: toBullets(labelRecord?.geriatric_use),
   };
 
-  const combinedLabel = [boxed, ...warningsList, adverse, contraindications]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase();
-  const faersLower = faersSignals.map((f) => f.term.toLowerCase());
+  const combinedLabel = normalizeSymptomText(
+    [boxed, ...warningsList, adverse, contraindications].filter(Boolean).join(" "),
+  );
+  const faersNames = faersSignals.map((signal) => normalizeSymptomText(signal.term));
   const symptomMatches: string[] = [];
   for (const sym of symptoms) {
-    const clean = sym.replace(/_/g, " ").trim().toLowerCase();
+    const clean = normalizeSymptomText(sym);
     if (!clean) continue;
-    const inLabel = combinedLabel.includes(clean);
-    const inFaers = faersLower.some((f) => f.includes(clean) || clean.includes(f));
+    const inLabel = containsWordPhrase(combinedLabel, clean);
+    const inFaers = faersNames.some(
+      (term) => containsWordPhrase(term, clean) || containsWordPhrase(clean, term),
+    );
     if (inLabel || inFaers) {
       const tags = [inLabel ? "FDA label" : null, inFaers ? "FAERS" : null].filter(Boolean);
       symptomMatches.push(`${clean} (${tags.join(" & ")})`);

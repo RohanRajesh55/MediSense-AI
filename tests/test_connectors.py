@@ -8,8 +8,8 @@ import pytest
 
 from medisense.cache import SQLiteTTLCache
 from medisense.connectors.base import CachedAPIClient
-from medisense.connectors.openfda import OpenFDAConnector, _to_bullets
-from medisense.schemas import NormalizedDrug
+from medisense.connectors.openfda import OpenFDAConnector, _match_symptoms_against_text, _to_bullets
+from medisense.schemas import AdverseReactionSignal, NormalizedDrug
 
 FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "openfda_special_populations.json"
 
@@ -50,6 +50,26 @@ async def test_openfda_label_faers_and_symptom_overlap(mock_service) -> None:
     assert "stomach pain (FDA label)" in report.symptom_label_matches
     assert "nausea (FDA label & FAERS)" in report.symptom_label_matches
     assert report.faers_top_reactions[0].term == "NAUSEA"
+
+
+def test_symptom_matches_require_word_boundaries() -> None:
+    faers = [
+        AdverseReactionSignal(term="PAIN IN EXTREMITY", report_count=12),
+        AdverseReactionSignal(term="NAUSEA", report_count=8),
+        AdverseReactionSignal(term="GASTROINTESTINAL HAEMORRHAGE", report_count=3),
+    ]
+
+    matches = _match_symptoms_against_text(
+        ["rash", "pain", "itch", "gas", " stomach__pain ", "nausea"],
+        ["TRASH, PAINT, STITCH, and GASTRIC; severe stomach__pain and nausea."],
+        faers,
+    )
+
+    assert matches == [
+        "pain (FDA label & FAERS)",
+        "stomach pain (FDA label)",
+        "nausea (FDA label & FAERS)",
+    ]
 
 
 async def test_clinical_trials_and_pubmed(mock_service) -> None:
