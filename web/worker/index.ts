@@ -326,13 +326,14 @@ export default {
         );
         const pubmedPrimary = pubmedTerms.slice(0, 2).map((t) => `"${t}"`).join(" AND ");
 
+        const pubmedOpts = { apiKey: env.PUBMED_API_KEY, email: env.PUBMED_EMAIL };
         const [trialsSettled, pubmedSettled] = await Promise.allSettled([
           searchClinicalTrials(env.DB, trialCond, trialIntr, 4),
           (async () => {
             if (!pubmedPrimary) return { articles: [] as PubMedArticle[], traces: [] as ToolTraceEntry[] };
-            const first = await searchPubMed(env.DB, pubmedPrimary, 4);
+            const first = await searchPubMed(env.DB, pubmedPrimary, 4, pubmedOpts);
             if (first.articles.length === 0 && pubmedTerms.length > 1) {
-              const fb = await searchPubMed(env.DB, `"${pubmedTerms[0]}"`, 4);
+              const fb = await searchPubMed(env.DB, `"${pubmedTerms[0]}"`, 4, pubmedOpts);
               return { articles: fb.articles, traces: [...first.traces, ...fb.traces] };
             }
             return first;

@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import sqlite3
 import sys
@@ -615,34 +616,93 @@ class LiteCache:
         self.conn.commit()
 
 
+NCBI_HOST = "eutils.ncbi.nlm.nih.gov"
+# NCBI E-utilities allow 3 req/s without an API key and 10 req/s with PUBMED_API_KEY.
+NCBI_INTERVAL_NO_KEY = 0.34
+NCBI_INTERVAL_WITH_KEY = 0.11
+MAX_RETRIES = 2
+MAX_RETRY_AFTER_SECONDS = 5.0
+_SECRET_PARAMS = {"api_key"}
+_last_host_call: dict[str, float] = {}
+
+
+def _host_interval(host: str) -> float:
+    if host != NCBI_HOST:
+        return 0.0
+    return NCBI_INTERVAL_WITH_KEY if os.environ.get("PUBMED_API_KEY") else NCBI_INTERVAL_NO_KEY
+
+
+def _pace(url: str) -> None:
+    host = urllib.parse.urlparse(url).netloc.lower()
+    interval = _host_interval(host)
+    if interval <= 0:
+        return
+    prev = _last_host_call.get(host)
+    if prev is not None:
+        delay = interval - (time.monotonic() - prev)
+        if delay > 0:
+            time.sleep(delay)
+    _last_host_call[host] = time.monotonic()
+
+
+def _retry_delay(exc: urllib.error.HTTPError | None, attempt: int) -> float:
+    header = (exc.headers.get("Retry-After") if exc is not None and exc.headers else "") or ""
+    try:
+        return max(0.0, min(float(header.strip()), MAX_RETRY_AFTER_SECONDS))
+    except ValueError:
+        return 0.25 * (attempt + 1)
+
+
 def _http_get_json(
     url: str,
     params: dict[str, Any] | None = None,
     cache: LiteCache | None = None,
 ) -> Any | None:
     clean = {k: v for k, v in (params or {}).items() if v is not None and v != ""}
+    public = {k: v for k, v in clean.items() if k not in _SECRET_PARAMS}
     full = f"{url}?{urllib.parse.urlencode(clean)}" if clean else url
+    cache_url = f"{url}?{urllib.parse.urlencode(public)}" if public else url
     if cache is not None:
-        hit = cache.get(full)
+        hit = cache.get(cache_url)
         if hit is not None:
             return None if hit == {"__empty__": True} else hit
 
     headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
-    req = urllib.request.Request(full, headers=headers)
-    try:
-        with urllib.request.urlopen(req, timeout=12) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-            if cache is not None:
-                cache.set(full, data)
-            return data
-    except urllib.error.HTTPError as exc:
-        if exc.code == 404:
-            if cache is not None:
-                cache.set(full, {"__empty__": True}, ttl=3600)
+    for attempt in range(MAX_RETRIES + 1):
+        req = urllib.request.Request(full, headers=headers)
+        try:
+            _pace(url)
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                if cache is not None:
+                    cache.set(cache_url, data)
+                return data
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                if cache is not None:
+                    cache.set(cache_url, {"__empty__": True}, ttl=3600)
+                return None
+            if exc.code in (429, 500, 502, 503, 504) and attempt < MAX_RETRIES:
+                time.sleep(_retry_delay(exc, attempt))
+                continue
             return None
-        return None
-    except Exception:
-        return None
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+            if attempt < MAX_RETRIES:
+                time.sleep(_retry_delay(None, attempt))
+                continue
+            return None
+    return None
+
+
+def _ncbi_identity() -> dict[str, str]:
+    ident = {
+        "tool": "medisense-ai",
+        "email": os.environ.get("PUBMED_EMAIL") or "medisense-oss@users.noreply.github.com",
+    }
+    api_key = os.environ.get("PUBMED_API_KEY")
+    if api_key:
+        ident["api_key"] = api_key
+    return ident
 
 
 def _normalize_drug(name: str, cache: LiteCache) -> dict[str, Any]:
@@ -816,8 +876,7 @@ def _pubmed(query: str, limit: int, cache: LiteCache) -> list[dict[str, Any]]:
             "retmax": limit,
             "sort": "relevance",
             "retmode": "json",
-            "tool": "medisense-ai",
-            "email": "medisense-oss@users.noreply.github.com",
+            **_ncbi_identity(),
         },
         cache,
     )
@@ -830,8 +889,7 @@ def _pubmed(query: str, limit: int, cache: LiteCache) -> list[dict[str, Any]]:
             "db": "pubmed",
             "id": ",".join(ids),
             "retmode": "json",
-            "tool": "medisense-ai",
-            "email": "medisense-oss@users.noreply.github.com",
+            **_ncbi_identity(),
         },
         cache,
     )

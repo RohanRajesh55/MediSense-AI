@@ -4,7 +4,7 @@ import httpx
 import pytest
 
 from medisense.cache import SQLiteTTLCache
-from medisense.connectors.base import CachedAPIClient
+from medisense.connectors.base import CachedAPIClient, HostRateLimiter
 from medisense.service import MediSenseService
 
 
@@ -159,6 +159,9 @@ def mock_service():
     transport, calls = make_mock_handler()
     cache = SQLiteTTLCache(":memory:")
     http_client = httpx.AsyncClient(transport=transport)
-    client = CachedAPIClient(cache=cache, http_client=http_client)
+    # Offline mocks: opt out of live NCBI pacing explicitly to keep the suite fast.
+    client = CachedAPIClient(
+        cache=cache, http_client=http_client, rate_limiter=HostRateLimiter()
+    )
     service = MediSenseService(client=client)
     return service, calls, cache

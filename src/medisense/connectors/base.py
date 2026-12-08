@@ -1,6 +1,7 @@
 """Shared async HTTP client with rate limiting, retries, and SQLite TTL caching."""
 
 import asyncio
+import os
 import time
 from typing import Any
 from urllib.parse import urlencode, urlparse
@@ -11,6 +12,32 @@ from medisense.cache import SQLiteTTLCache, make_cache_key
 from medisense.schemas import ToolTraceEntry
 
 DEFAULT_USER_AGENT = "MediSense-AI/2.0 (+https://github.com/RohanRajesh55/MediSense-AI)"
+
+NCBI_HOST = "eutils.ncbi.nlm.nih.gov"
+# NCBI E-utilities allow 3 req/s without an API key and 10 req/s with one; keep a margin.
+NCBI_INTERVAL_NO_KEY = 0.34
+NCBI_INTERVAL_WITH_KEY = 0.11
+# Query parameters that must never appear in cache keys or tool traces.
+SECRET_PARAMS = frozenset({"api_key"})
+MAX_RETRY_AFTER_SECONDS = 5.0
+
+
+def default_host_intervals(api_key: str | None = None) -> dict[str, float]:
+    """Per-host minimum spacing used for live calls (NCBI depends on API key presence)."""
+    key = api_key if api_key is not None else os.environ.get("PUBMED_API_KEY")
+    return {NCBI_HOST: NCBI_INTERVAL_WITH_KEY if key else NCBI_INTERVAL_NO_KEY}
+
+
+def _retry_delay(resp: httpx.Response | None, attempt: int) -> float:
+    """Back-off delay, honoring a numeric ``Retry-After`` header (capped)."""
+    if resp is not None:
+        header = resp.headers.get("Retry-After", "").strip()
+        if header:
+            try:
+                return max(0.0, min(float(header), MAX_RETRY_AFTER_SECONDS))
+            except ValueError:
+                pass
+    return 0.25 * (attempt + 1)
 
 
 class HostRateLimiter:
@@ -55,9 +82,11 @@ class CachedAPIClient:
             follow_redirects=True,
         )
         self._max_retries = max_retries
-        # Respect NCBI E-utilities 3 req/s default limit (0.4s spacing) on live calls.
+        # Always pace NCBI E-utilities (3 req/s, or 10 req/s with PUBMED_API_KEY), including
+        # when a custom http_client is injected. Pass ``rate_limiter=HostRateLimiter()`` to
+        # opt out explicitly (e.g. for offline mocked tests).
         self._rate_limiter = rate_limiter or HostRateLimiter(
-            host_intervals={} if http_client is not None else {"eutils.ncbi.nlm.nih.gov": 0.4}
+            host_intervals=default_host_intervals()
         )
 
     async def close(self) -> None:
@@ -77,8 +106,9 @@ class CachedAPIClient:
     ) -> tuple[Any | None, ToolTraceEntry]:
         """Fetch JSON with SQLite TTL caching, retry on transient errors, and latency trace."""
         clean_params = {k: v for k, v in (params or {}).items() if v is not None and v != ""}
-        cache_key = make_cache_key(namespace, {"url": url, "params": clean_params})
-        full_endpoint = f"{url}?{urlencode(clean_params)}" if clean_params else url
+        public_params = {k: v for k, v in clean_params.items() if k not in SECRET_PARAMS}
+        cache_key = make_cache_key(namespace, {"url": url, "params": public_params})
+        full_endpoint = f"{url}?{urlencode(public_params)}" if public_params else url
         label = tool_name or namespace
 
         start = time.perf_counter()
@@ -125,7 +155,7 @@ class CachedAPIClient:
                     )
 
                 if resp.status_code in (429, 500, 502, 503, 504) and attempt < self._max_retries:
-                    await asyncio.sleep(0.25 * (attempt + 1))
+                    await asyncio.sleep(_retry_delay(resp, attempt))
                     continue
 
                 return None, ToolTraceEntry(
@@ -139,7 +169,7 @@ class CachedAPIClient:
             except (httpx.HTTPError, ValueError) as exc:
                 last_err = str(exc)
                 if attempt < self._max_retries:
-                    await asyncio.sleep(0.25 * (attempt + 1))
+                    await asyncio.sleep(_retry_delay(None, attempt))
                     continue
 
         elapsed = round((time.perf_counter() - start) * 1000, 2)
