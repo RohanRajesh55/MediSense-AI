@@ -33,22 +33,29 @@ FAERS_CAVEAT = (
 )
 
 _NEGATION_CUE = re.compile(
-    r"\b(?:no|not(?:\s+a|\s+an)?|denies|denied|without|negative\s+for|"
-    r"absence\s+of|never\s+had|free\s+of|"
+    r"\b(?:no\s+(?:tiene|tengo|presenta|hay)|no|not(?:\s+a|\s+an)?|denies|denied|without|"
+    r"negative\s+for|absence\s+of|never\s+had|free\s+of|"
+    # Spanish / French prefix negation cues
+    r"sin|niega|nunca|ninguna?|pas|sans|aucune?|jamais|"
     r"(?:my\s+)?(?:father|mother|parent|brother|sister|sibling|family)\s+"
     r"(?:had|has|experienced|suffered|died\s+of)|"
     r"family\s+history\s+of)\b",
     re.IGNORECASE,
 )
 _ASSERTION_BREAK = re.compile(
-    r"\b(?:has|have|had|with|reports|reporting|experiencing|developed|presents\s+with)\b",
+    r"\b(?:has|have|had|with|reports|reporting|experiencing|developed|presents\s+with|"
+    r"tiene|tengo|presenta|con|avec|pr[ée]sente)\b",
     re.IGNORECASE,
 )
 _SENTENCE_SPLIT = re.compile(r"[.;!?\n]")
 _CLAUSE_SPLIT = re.compile(
-    r"[.;,\n]|\bbut\b|\bhowever\b|\bexcept\b|\bthough\b|\balthough\b|\bwhile\b",
+    r"[.;,\n]|\bbut\b|\bhowever\b|\bexcept\b|\bthough\b|\balthough\b|\bwhile\b|"
+    r"\bpero\b|\bsin\s+embargo\b|\bmais\b|\bcependant\b|\blekin\b|\bmagar\b",
     re.IGNORECASE,
 )
+
+# Post-posed negation (Hindi-English / Hinglish): "chest pain nahi hai", "chest pain bilkul nahin".
+_POST_NEGATION = re.compile(r"^\s*(?:[^\s]+\s+){0,2}?(?:nahi|nahin|nahee|nhi|nai)\b", re.IGNORECASE)
 
 RED_FLAG_RULES: list[dict[str, Any]] = [
     {
@@ -66,6 +73,22 @@ RED_FLAG_RULES: list[dict[str, Any]] = [
             "pressure in my chest",
             "pain radiating to arm",
             "pain radiating to left arm",
+            # Spanish / French / Hindi-English (romanized)
+            "dolor de pecho",
+            "dolor en el pecho",
+            "dolor toracico",
+            "dolor torácico",
+            "opresion en el pecho",
+            "opresión en el pecho",
+            "douleur thoracique",
+            "douleur à la poitrine",
+            "douleur dans la poitrine",
+            "oppression thoracique",
+            "seene mein dard",
+            "seene me dard",
+            "chhati mein dard",
+            "chhati me dard",
+            "chaati mein dard",
         ),
         "co": (),
         "action": (
@@ -320,6 +343,8 @@ def _term_unnegated(text: str, term: str) -> bool:
     pat = re.compile(rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9])", re.IGNORECASE)
     for clause in _CLAUSE_SPLIT.split(text):
         for m in pat.finditer(clause):
+            if _POST_NEGATION.match(clause[m.end() :]):
+                continue
             prefix = clause[: m.start()]
             neg_matches = list(_NEGATION_CUE.finditer(prefix))
             if not neg_matches:

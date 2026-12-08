@@ -9,16 +9,59 @@ export const FAERS_CAVEAT =
   "FDA Adverse Event Reporting System (FAERS) counts reflect voluntary post-market " +
   "reports and indicate association signals, not proven causation or incidence rates.";
 
-const NEGATION_CUE =
-  /\b(?:no|not(?:\s+a|\s+an)?|denies|denied|without|negative\s+for|absence\s+of|never\s+had|free\s+of|(?:my\s+)?(?:father|mother|parent|brother|sister|sibling|family)\s+(?:had|has|experienced|suffered|died\s+of)|family\s+history\s+of)\b/gi;
+// Unicode-aware word boundaries so accented Spanish/French text behaves exactly like
+// Python's `\b` (JavaScript's `\b` treats letters such as "ó" or "é" as non-word chars).
+const WB_START = String.raw`(?<![\p{L}\p{N}_])`;
+const WB_END = String.raw`(?![\p{L}\p{N}_])`;
 
-const ASSERTION_BREAK =
-  /\b(?:has|have|had|with|reports|reporting|experiencing|developed|presents\s+with)\b/i;
+function wordRegex(body: string, flags: string): RegExp {
+  return new RegExp(`${WB_START}(?:${body})${WB_END}`, `${flags}u`);
+}
+
+const NEGATION_CUE = wordRegex(
+  [
+    String.raw`no\s+(?:tiene|tengo|presenta|hay)`,
+    "no",
+    String.raw`not(?:\s+a|\s+an)?`,
+    "denies",
+    "denied",
+    "without",
+    String.raw`negative\s+for`,
+    String.raw`absence\s+of`,
+    String.raw`never\s+had`,
+    String.raw`free\s+of`,
+    // Spanish / French prefix negation cues
+    "sin",
+    "niega",
+    "nunca",
+    "ninguna?",
+    "pas",
+    "sans",
+    "aucune?",
+    "jamais",
+    String.raw`(?:my\s+)?(?:father|mother|parent|brother|sister|sibling|family)\s+(?:had|has|experienced|suffered|died\s+of)`,
+    String.raw`family\s+history\s+of`,
+  ].join("|"),
+  "gi",
+);
+
+const ASSERTION_BREAK = wordRegex(
+  String.raw`has|have|had|with|reports|reporting|experiencing|developed|presents\s+with|tiene|tengo|presenta|con|avec|pr[ée]sente`,
+  "i",
+);
+
+// Post-posed negation (Hindi-English / Hinglish): "chest pain nahi hai", "chest pain bilkul nahin".
+const POST_NEGATION = new RegExp(
+  String.raw`^\s*(?:[^\s]+\s+){0,2}?(?:nahi|nahin|nahee|nhi|nai)${WB_END}`,
+  "iu",
+);
 
 const SENTENCE_SPLIT = /[.;!?\n]/;
 
-const CLAUSE_SPLIT =
-  /[.;,\n]|\bbut\b|\bhowever\b|\bexcept\b|\bthough\b|\balthough\b|\bwhile\b/i;
+const CLAUSE_SPLIT = new RegExp(
+  String.raw`[.;,\n]|${WB_START}(?:but|however|except|though|although|while|pero|sin\s+embargo|mais|cependant|lekin|magar)${WB_END}`,
+  "iu",
+);
 
 interface RedFlagRule {
   rule_id: string;
@@ -56,6 +99,22 @@ const RED_FLAG_RULES: RedFlagRule[] = [
       "pain radiating to arm",
       "pain radiating to left arm",
       "jaw pain with chest",
+      // Spanish / French / Hindi-English (romanized)
+      "dolor de pecho",
+      "dolor en el pecho",
+      "dolor toracico",
+      "dolor torácico",
+      "opresion en el pecho",
+      "opresión en el pecho",
+      "douleur thoracique",
+      "douleur à la poitrine",
+      "douleur dans la poitrine",
+      "oppression thoracique",
+      "seene mein dard",
+      "seene me dard",
+      "chhati mein dard",
+      "chhati me dard",
+      "chaati mein dard",
     ],
     rationale:
       "Chest pain, pressure, or radiation to arm/jaw can indicate myocardial ischemia or other life-threatening cardiopulmonary emergencies.",
@@ -293,6 +352,7 @@ function termPresentUnnegated(text: string, term: string): boolean {
     pattern.lastIndex = 0;
     let match: RegExpExecArray | null;
     while ((match = pattern.exec(clause)) !== null) {
+      if (POST_NEGATION.test(clause.slice(match.index + match[0].length))) continue;
       const prefix = clause.slice(0, match.index);
       const cues = [...prefix.matchAll(NEGATION_CUE)];
       if (cues.length === 0) return true;
