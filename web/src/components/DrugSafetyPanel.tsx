@@ -131,6 +131,42 @@ function FaersChart({ report }: { report: FDADrugSafetyReport }) {
   );
 }
 
+const CO_MED_DISCLAIMER =
+  "Absence of a keyword match never guarantees absence of an interaction. Ask your pharmacist or clinician to review all of your medicines together.";
+
+/** Neutral, educational notice listing co-entered medications named in this drug's label. */
+export function CoMedicationNotice({ report }: { report: FDADrugSafetyReport }) {
+  const mentions = report.co_medication_mentions ?? [];
+  if (mentions.length === 0) return null;
+  return (
+    <div
+      className="mt-4 rounded-md border border-[#FDE68A] bg-[#FFFBEB] p-4"
+      data-testid="co-medication-notice"
+    >
+      <div className="text-xs font-semibold uppercase tracking-wide text-[#92400E]">
+        Other entered medicines named on this label
+      </div>
+      <ul className="mt-2 max-w-[68ch] space-y-2 text-sm leading-relaxed text-[#78350F]">
+        {mentions.map((m) => (
+          <li key={`${m.mentioned_drug}-${m.section}`}>
+            The FDA label for <span className="font-semibold">{m.label_drug}</span> mentions{" "}
+            <span className="font-semibold">{m.mentioned_drug}</span> in its{" "}
+            {m.section === "drug_interactions" ? "Drug Interactions" : "Contraindications"} section
+            {m.excerpt ? (
+              <>
+                : <q className="italic">{m.excerpt}</q>
+              </>
+            ) : (
+              "."
+            )}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2.5 text-xs text-[#92400E]">{CO_MED_DISCLAIMER}</p>
+    </div>
+  );
+}
+
 export function DrugSafetyPanel({ reports }: DrugSafetyPanelProps) {
   if (reports.length === 0) {
     return (
@@ -143,8 +179,16 @@ export function DrugSafetyPanel({ reports }: DrugSafetyPanelProps) {
     );
   }
 
+  const anyCoMedMention = reports.some((r) => (r.co_medication_mentions ?? []).length > 0);
+
   return (
     <div className="space-y-8">
+      {reports.length > 1 && !anyCoMedMention && (
+        <p className="rounded-md border border-[#E5E7EB] bg-[#F8F9FA] px-3.5 py-2.5 text-xs text-[#4B5563]">
+          None of the entered medicines were named in each other&apos;s FDA Drug Interactions or
+          Contraindications sections. {CO_MED_DISCLAIMER}
+        </p>
+      )}
       {reports.map((report, idx) => {
         const boxedBullets = extractFdaBullets(report.boxed_warning, 3);
         const totalFaers = report.faers_top_reactions.reduce((acc, s) => acc + s.report_count, 0);
@@ -227,6 +271,8 @@ export function DrugSafetyPanel({ reports }: DrugSafetyPanelProps) {
                 ))}
               </div>
             )}
+
+            <CoMedicationNotice report={report} />
 
             {/* FDA Boxed Warning Callout */}
             {boxedBullets.length > 0 && (

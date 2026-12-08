@@ -4,7 +4,7 @@ import html
 import re
 
 from medisense.connectors.base import CachedAPIClient
-from medisense.connectors.text_utils import split_ingredients
+from medisense.connectors.text_utils import LABEL_SECTIONS, clean_label_text, split_ingredients
 from medisense.schemas import (
     AdverseReactionSignal,
     FDADrugSafetyReport,
@@ -391,22 +391,23 @@ class OpenFDAConnector:
         if spl_id:
             source_urls.append(f"https://dailymed.nlm.nih.gov/dailymed/search.cfm?query={spl_id}")
 
-        return (
-            FDADrugSafetyReport(
-                query=drug.query,
-                normalized=drug,
-                brand_names=brand_names,
-                generic_names=generic_names,
-                spl_id=spl_id,
-                boxed_warning=boxed,
-                warnings=warnings_list,
-                adverse_reactions_summary=adverse,
-                drug_interactions_summary=interactions,
-                contraindications_summary=contraindications,
-                special_populations=special_populations,
-                faers_top_reactions=faers_signals,
-                symptom_label_matches=symptom_hits,
-                source_urls=source_urls,
-            ),
-            traces,
+        report = FDADrugSafetyReport(
+            query=drug.query,
+            normalized=drug,
+            brand_names=brand_names,
+            generic_names=generic_names,
+            spl_id=spl_id,
+            boxed_warning=boxed,
+            warnings=warnings_list,
+            adverse_reactions_summary=adverse,
+            drug_interactions_summary=interactions,
+            contraindications_summary=contraindications,
+            special_populations=special_populations,
+            faers_top_reactions=faers_signals,
+            symptom_label_matches=symptom_hits,
+            source_urls=source_urls,
         )
+        report._label_sections = {
+            section: clean_label_text(label_record.get(section)) for section in LABEL_SECTIONS
+        }
+        return report, traces
