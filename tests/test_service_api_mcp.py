@@ -199,6 +199,54 @@ def test_rate_limiter_enforces_429(mock_service) -> None:
     assert "Retry-After" in blocked.headers
 
 
+def test_rate_limiter_ignores_spoofed_forwarding_headers(mock_service, monkeypatch) -> None:
+    monkeypatch.delenv("MEDISENSE_TRUST_PROXY_HEADERS", raising=False)
+    service, _, _ = mock_service
+    app = create_app(service=service, enable_rate_limit=True, rate_limit_per_min=2)
+    client = TestClient(app)
+
+    statuses = []
+    for i in range(4):
+        r = client.post(
+            "/api/v1/evidence-brief",
+            json={"condition": "asthma"},
+            headers={
+                "X-Forwarded-For": f"203.0.113.{i}",
+                "CF-Connecting-IP": f"198.51.100.{i}",
+            },
+        )
+        statuses.append(r.status_code)
+    assert statuses == [200, 200, 429, 429]
+
+
+def test_rate_limiter_honors_proxy_headers_only_when_trusted(mock_service) -> None:
+    service, _, _ = mock_service
+    app = create_app(
+        service=service,
+        enable_rate_limit=True,
+        rate_limit_per_min=1,
+        trust_proxy_headers=True,
+    )
+    client = TestClient(app)
+
+    first = client.post(
+        "/api/v1/evidence-brief",
+        json={"condition": "asthma"},
+        headers={"X-Forwarded-For": "203.0.113.1"},
+    )
+    other = client.post(
+        "/api/v1/evidence-brief",
+        json={"condition": "asthma"},
+        headers={"X-Forwarded-For": "203.0.113.2"},
+    )
+    repeat = client.post(
+        "/api/v1/evidence-brief",
+        json={"condition": "asthma"},
+        headers={"X-Forwarded-For": "6.6.6.6, 203.0.113.1"},
+    )
+    assert (first.status_code, other.status_code, repeat.status_code) == (200, 200, 429)
+
+
 def test_frontend_has_no_unsafe_innerhtml_sinks() -> None:
     src_dir = REPO_ROOT / "web" / "src"
     assert src_dir.exists()

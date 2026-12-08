@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-import time
 import uuid
-from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any
@@ -22,6 +20,11 @@ from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from medisense import __version__
+from medisense.rate_limit import (
+    SlidingWindowRateLimiter,
+    parse_proxy_trust,
+    resolve_client_key,
+)
 from medisense.safety.citation_verifier import verify_citations
 from medisense.safety.red_flags import screen_red_flags
 from medisense.schemas import (
@@ -53,27 +56,6 @@ _RATE_LIMITED_PATHS = {
 }
 
 ShortText = Annotated[str, Field(max_length=120)]
-
-
-class SlidingWindowRateLimiter:
-    """Lightweight in-memory per-IP sliding-window rate limiter."""
-
-    def __init__(self, max_requests: int = 30, window_seconds: int = 60) -> None:
-        self.max_requests = max(1, max_requests)
-        self.window_seconds = max(1, window_seconds)
-        self._buckets: dict[str, deque[float]] = defaultdict(deque)
-
-    def allow(self, client_key: str) -> tuple[bool, int]:
-        now = time.monotonic()
-        cutoff = now - self.window_seconds
-        bucket = self._buckets[client_key]
-        while bucket and bucket[0] <= cutoff:
-            bucket.popleft()
-        if len(bucket) >= self.max_requests:
-            retry_after = max(1, int(self.window_seconds - (now - bucket[0])) + 1)
-            return False, retry_after
-        bucket.append(now)
-        return True, 0
 
 
 class RedFlagRequest(BaseModel):
@@ -126,8 +108,14 @@ def create_app(
     *,
     enable_rate_limit: bool | None = None,
     rate_limit_per_min: int | None = None,
+    trust_proxy_headers: bool | str | None = None,
 ) -> FastAPI:
-    """Create the FastAPI application with injectable service for testing."""
+    """Create the FastAPI application with injectable service for testing.
+
+    ``trust_proxy_headers`` (or ``MEDISENSE_TRUST_PROXY_HEADERS``) controls whether
+    ``X-Forwarded-For`` / ``CF-Connecting-IP`` are used to identify clients for rate limiting.
+    It defaults to off so direct callers cannot rotate those headers to dodge the limit.
+    """
     owns_service = service is None
     svc = service or MediSenseService()
     results_file = eval_results_path or DEFAULT_EVAL_RESULTS
@@ -144,9 +132,20 @@ def create_app(
 
     rpm = rate_limit_per_min or int(os.environ.get("MEDISENSE_RATE_LIMIT_PER_MIN", "30"))
     limiter = SlidingWindowRateLimiter(max_requests=rpm, window_seconds=60)
+    proxy_mode = parse_proxy_trust(
+        trust_proxy_headers
+        if trust_proxy_headers is not None
+        else os.environ.get("MEDISENSE_TRUST_PROXY_HEADERS")
+    )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        try:
+            cache = getattr(svc.client, "cache", None)
+            if cache is not None and hasattr(cache, "purge_expired"):
+                cache.purge_expired()
+        except Exception:  # cache hygiene must never block startup
+            pass
         try:
             yield
         finally:
@@ -180,10 +179,10 @@ def create_app(
             and request.method == "POST"
             and request.url.path in _RATE_LIMITED_PATHS
         ):
-            client_ip = (
-                request.headers.get("CF-Connecting-IP")
-                or request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
-                or (request.client.host if request.client else "unknown")
+            client_ip = resolve_client_key(
+                request.headers,
+                request.client.host if request.client else None,
+                proxy_mode,
             )
             allowed, retry_after = limiter.allow(client_ip)
             if not allowed:
