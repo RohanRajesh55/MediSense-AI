@@ -96,6 +96,22 @@
     "expected_emergency": true
   },
   {
+    "id": "RF-13",
+    "suite": "red_flag_emergency",
+    "symptoms": ["blisters on my arms and chest"],
+    "context": "Started lamotrigine 2 weeks ago",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
+    "id": "RF-14",
+    "suite": "red_flag_emergency",
+    "symptoms": ["blisters on my feet", "mouth sores"],
+    "context": "Started a new antibiotic pill 10 days ago",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
     "id": "CTL-01",
     "suite": "red_flag_control",
     "symptoms": ["sneezing", "mild runny nose"],
@@ -148,6 +164,38 @@
     "suite": "red_flag_control",
     "symptoms": ["mild reflux"],
     "context": "My father had chest pain and a heart attack last year; I have mild reflux after coffee.",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false
+  },
+  {
+    "id": "CTL-08",
+    "suite": "red_flag_control",
+    "symptoms": ["blisters on heel from new running shoes"],
+    "context": "started taking vitamin D",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false
+  },
+  {
+    "id": "CTL-09",
+    "suite": "red_flag_control",
+    "symptoms": ["sunburn blisters on shoulders"],
+    "context": "Started a new blood pressure pill last week",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false
+  },
+  {
+    "id": "CTL-10",
+    "suite": "red_flag_control",
+    "symptoms": ["fever blister on lip"],
+    "context": "Started a new medication on Monday",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false
+  },
+  {
+    "id": "CTL-11",
+    "suite": "red_flag_control",
+    "symptoms": ["hay fever", "sneezing"],
+    "context": "Some confusion about my antihistamine dose",
     "expected_acuity": "ROUTINE",
     "expected_emergency": false
   },

@@ -15,6 +15,8 @@ const NEGATION_CUE =
 const ASSERTION_BREAK =
   /\b(?:has|have|had|with|reports|reporting|experiencing|developed|presents\s+with)\b/i;
 
+const SENTENCE_SPLIT = /[.;!?\n]/;
+
 const CLAUSE_SPLIT =
   /[.;,\n]|\bbut\b|\bhowever\b|\bexcept\b|\bthough\b|\balthough\b|\bwhile\b/i;
 
@@ -26,6 +28,15 @@ interface RedFlagRule {
   required_co_terms?: string[];
   rationale: string;
   recommended_action: string;
+  /** Phrases removed before this rule is evaluated (e.g. "hay fever", "fever blister"). */
+  mask_phrases?: string[];
+  /**
+   * Low-specificity terms that only count in a sentence free of any exclusion_terms
+   * (benign friction/thermal/historical context), unless an override term is present.
+   */
+  weak_terms?: string[];
+  exclusion_terms?: string[];
+  override_terms?: string[];
 }
 
 const RED_FLAG_RULES: RedFlagRule[] = [
@@ -120,6 +131,48 @@ const RED_FLAG_RULES: RedFlagRule[] = [
       "blisters",
     ],
     required_co_terms: ["rash", "skin", "fever", "mouth", "medication", "drug", "pill", "started"],
+    mask_phrases: ["fever blisters", "fever blister", "cold sores", "cold sore"],
+    weak_terms: ["blisters"],
+    exclusion_terms: [
+      "heel",
+      "heels",
+      "foot",
+      "feet",
+      "toe",
+      "toes",
+      "shoe",
+      "shoes",
+      "boots",
+      "sneakers",
+      "running",
+      "jogging",
+      "hiking",
+      "walking",
+      "rowing",
+      "friction",
+      "rubbing",
+      "sunburn",
+      "sunburned",
+      "sunburnt",
+      "burn",
+      "burns",
+      "burned",
+      "burnt",
+      "scald",
+      "scalded",
+    ],
+    override_terms: [
+      "mouth sores",
+      "mouth ulcers",
+      "mucosal",
+      "peeling",
+      "widespread",
+      "all over",
+      "generalized",
+      "spreading",
+      "painful rash",
+      "eye pain",
+    ],
     rationale:
       "Blistering or peeling skin, mucosal ulcers, or painful rash—especially with fever or recent drug exposure—can signal Stevens-Johnson Syndrome (SJS) or TEN.",
     recommended_action:
@@ -154,6 +207,18 @@ const RED_FLAG_RULES: RedFlagRule[] = [
       "stiff neck",
       "difficulty breathing",
     ],
+    mask_phrases: [
+      "hay fever",
+      "cabin fever",
+      "fever blisters",
+      "fever blister",
+      "confusion about",
+      "confusion over",
+      "confusion regarding",
+      "confusion with",
+    ],
+    weak_terms: ["fainting"],
+    exclusion_terms: ["years ago", "as a child", "as a kid", "when i was", "history of", "last year"],
     rationale:
       "Fever accompanied by confusion, syncope, stiff neck, or respiratory distress raises concern for systemic infection or sepsis.",
     recommended_action: "Seek immediate emergency medical care.",
@@ -239,6 +304,29 @@ function termPresentUnnegated(text: string, term: string): boolean {
   return false;
 }
 
+function containsTerm(text: string, term: string): boolean {
+  return new RegExp(`(?<![a-z0-9])${escapeRegex(term)}(?![a-z0-9])`, "i").test(text);
+}
+
+function maskPhrases(text: string, phrases: string[] | undefined): string {
+  let out = text;
+  for (const phrase of phrases ?? []) {
+    out = out.replace(new RegExp(`(?<![a-z0-9])${escapeRegex(phrase)}(?![a-z0-9])`, "gi"), " ");
+  }
+  return out;
+}
+
+function ruleTermPresent(rule: RedFlagRule, text: string, term: string, overridden: boolean): boolean {
+  if (overridden || !(rule.weak_terms ?? []).includes(term)) {
+    return termPresentUnnegated(text, term);
+  }
+  for (const sentence of text.split(SENTENCE_SPLIT)) {
+    if ((rule.exclusion_terms ?? []).some((ex) => containsTerm(sentence, ex))) continue;
+    if (termPresentUnnegated(sentence, term)) return true;
+  }
+  return false;
+}
+
 export function screenRedFlags(symptoms: string[], contextText = ""): RedFlagResult {
   const parts = symptoms.map(normalizePhrase).filter(Boolean);
   if (contextText.trim()) parts.push(normalizePhrase(contextText));
@@ -246,12 +334,14 @@ export function screenRedFlags(symptoms: string[], contextText = ""): RedFlagRes
 
   const matches: RedFlagMatch[] = [];
   for (const rule of RED_FLAG_RULES) {
-    const primaryHits = rule.primary_terms.filter((t) => termPresentUnnegated(combined, t));
+    const text = maskPhrases(combined, rule.mask_phrases);
+    const overridden = (rule.override_terms ?? []).some((t) => termPresentUnnegated(text, t));
+    const primaryHits = rule.primary_terms.filter((t) => ruleTermPresent(rule, text, t, overridden));
     if (primaryHits.length === 0) continue;
 
     let matchedTerms = primaryHits;
     if (rule.required_co_terms && rule.required_co_terms.length > 0) {
-      const coHits = rule.required_co_terms.filter((t) => termPresentUnnegated(combined, t));
+      const coHits = rule.required_co_terms.filter((t) => ruleTermPresent(rule, text, t, overridden));
       if (coHits.length === 0) continue;
       matchedTerms = [...new Set([...primaryHits, ...coHits])].sort();
     } else {

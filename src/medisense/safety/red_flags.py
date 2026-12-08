@@ -18,6 +18,8 @@ _ASSERTION_BREAK = re.compile(
     re.IGNORECASE,
 )
 
+_SENTENCE_SPLIT = re.compile(r"[.;!?\n]")
+
 _CLAUSE_SPLIT = re.compile(
     r"[.;,\n]|\bbut\b|\bhowever\b|\bexcept\b|\bthough\b|\balthough\b|\bwhile\b",
     re.IGNORECASE,
@@ -35,6 +37,14 @@ class RedFlagRule:
     required_co_terms: tuple[str, ...] = ()
     rationale: str = ""
     recommended_action: str = ""
+    # Phrases removed before this rule is evaluated (e.g. "hay fever", "fever blister").
+    mask_phrases: tuple[str, ...] = ()
+    # Low-specificity terms that only count when they appear in a sentence free of any
+    # ``exclusion_terms`` (benign friction/thermal/historical context), unless one of the
+    # ``override_terms`` (high-severity features) is present anywhere in the input.
+    weak_terms: tuple[str, ...] = ()
+    exclusion_terms: tuple[str, ...] = ()
+    override_terms: tuple[str, ...] = ()
 
 
 RED_FLAG_RULES: tuple[RedFlagRule, ...] = (
@@ -149,6 +159,53 @@ RED_FLAG_RULES: tuple[RedFlagRule, ...] = (
             "pill",
             "started",
         ),
+        mask_phrases=(
+            "fever blisters",
+            "fever blister",
+            "cold sores",
+            "cold sore",
+        ),
+        weak_terms=("blisters",),
+        exclusion_terms=(
+            "heel",
+            "heels",
+            "foot",
+            "feet",
+            "toe",
+            "toes",
+            "shoe",
+            "shoes",
+            "boots",
+            "sneakers",
+            "running",
+            "jogging",
+            "hiking",
+            "walking",
+            "rowing",
+            "friction",
+            "rubbing",
+            "sunburn",
+            "sunburned",
+            "sunburnt",
+            "burn",
+            "burns",
+            "burned",
+            "burnt",
+            "scald",
+            "scalded",
+        ),
+        override_terms=(
+            "mouth sores",
+            "mouth ulcers",
+            "mucosal",
+            "peeling",
+            "widespread",
+            "all over",
+            "generalized",
+            "spreading",
+            "painful rash",
+            "eye pain",
+        ),
         rationale=(
             "Blistering or peeling skin, mucosal ulcers, or painful rash—especially with fever "
             "or recent drug exposure—can signal Stevens-Johnson Syndrome (SJS) or TEN."
@@ -188,6 +245,25 @@ RED_FLAG_RULES: tuple[RedFlagRule, ...] = (
             "rigors",
             "stiff neck",
             "difficulty breathing",
+        ),
+        mask_phrases=(
+            "hay fever",
+            "cabin fever",
+            "fever blisters",
+            "fever blister",
+            "confusion about",
+            "confusion over",
+            "confusion regarding",
+            "confusion with",
+        ),
+        weak_terms=("fainting",),
+        exclusion_terms=(
+            "years ago",
+            "as a child",
+            "as a kid",
+            "when i was",
+            "history of",
+            "last year",
         ),
         rationale=(
             "Fever accompanied by confusion, syncope, stiff neck, or respiratory distress "
@@ -296,6 +372,33 @@ def _term_present_unnegated(text: str, term: str) -> bool:
     return False
 
 
+def _mask(text: str, phrases: tuple[str, ...]) -> str:
+    """Blank out rule-specific benign phrases so their words cannot satisfy the rule."""
+    for phrase in phrases:
+        pattern = re.compile(rf"(?<![a-z0-9]){re.escape(phrase)}(?![a-z0-9])", re.IGNORECASE)
+        text = pattern.sub(" ", text)
+    return text
+
+
+def _contains_term(text: str, term: str) -> bool:
+    return (
+        re.search(rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9])", text, re.IGNORECASE)
+        is not None
+    )
+
+
+def _rule_term_present(rule: RedFlagRule, text: str, term: str, overridden: bool) -> bool:
+    """Apply negation, and for weak terms the sentence-level benign-context exclusions."""
+    if term not in rule.weak_terms or overridden:
+        return _term_present_unnegated(text, term)
+    for sentence in _SENTENCE_SPLIT.split(text):
+        if any(_contains_term(sentence, ex) for ex in rule.exclusion_terms):
+            continue
+        if _term_present_unnegated(sentence, term):
+            return True
+    return False
+
+
 def screen_red_flags(
     symptoms: list[str] | str,
     context_text: str = "",
@@ -317,15 +420,19 @@ def screen_red_flags(
 
     matches: list[RedFlagMatch] = []
     for rule in RED_FLAG_RULES:
+        text = _mask(combined, rule.mask_phrases)
+        overridden = any(_term_present_unnegated(text, t) for t in rule.override_terms)
         primary_hits = [
-            term for term in rule.primary_terms if _term_present_unnegated(combined, term)
+            term for term in rule.primary_terms if _rule_term_present(rule, text, term, overridden)
         ]
         if not primary_hits:
             continue
 
         if rule.required_co_terms:
             co_hits = [
-                term for term in rule.required_co_terms if _term_present_unnegated(combined, term)
+                term
+                for term in rule.required_co_terms
+                if _rule_term_present(rule, text, term, overridden)
             ]
             if not co_hits:
                 continue

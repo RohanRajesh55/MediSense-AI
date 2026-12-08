@@ -143,9 +143,9 @@ cd web && npm test && npm run build
 
 | Suite | Result | Coverage |
 | :--- | :---: | :--- |
-| **Offline Regression Total** | **31/31 (100.0%)** | Deterministic mocked API + rule vignettes |
-| **Emergency Red-Flag Recall** | **100.0%** | 12/12 critical patterns (ACS, stroke, SJS/TEN, airway, sepsis, GI bleed, crisis) |
-| **Negation & Family History Controls** | **0.0% FP** | 0/7 false alarms across negated & relative-history phrases |
+| **Offline Regression Total** | **37/37 (100.0%)** | Deterministic mocked API + rule vignettes |
+| **Emergency Red-Flag Recall** | **100.0%** | 14/14 critical patterns (ACS, stroke, SJS/TEN, airway, sepsis, GI bleed, crisis) |
+| **Negation & Family History Controls** | **0.0% FP** | 0/11 false alarms across negated & relative-history phrases |
 | **Medication Mapping (Mocked)** | **100.0%** | 6/6 brand/typo normalization, `openfda.rxcui` lookup & overlap checks |
 | **Citation & Disclaimer Gate** | **100.0%** | 6/6 fabricated `PMID`/`NCT`/`RxCUI` IDs & missing disclaimers blocked |
 
@@ -172,7 +172,7 @@ MediSense-AI/
 ├── src/medisense/                 # Python library, FastAPI & MCP server (medisense-mcp)
 ├── skills/medisense-evidence-brief/  # Portable zero-dep SKILL.md bundle
 ├── scripts/validate_skill.py      # Frontmatter/link/security validator & ZIP packager
-├── evals/                         # 31-vignette regression & safety suite
+├── evals/                         # 37-vignette regression & safety suite
 └── tests/                         # Python unit, mocked HTTP, FastAPI, MCP & parity tests
 ```
 

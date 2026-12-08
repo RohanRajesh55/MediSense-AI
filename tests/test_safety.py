@@ -103,3 +103,47 @@ def test_citation_verifier_requires_disclaimer() -> None:
         "PMID:38001122",
         "NCT05551234",
     ]
+
+
+def test_friction_and_thermal_blisters_do_not_trigger_scar_rule() -> None:
+    res = screen_red_flags(
+        ["blisters on heel from new running shoes"], context_text="started taking vitamin D"
+    )
+    assert res.acuity == "ROUTINE"
+    assert res.matches == []
+
+    sunburn = screen_red_flags(
+        ["sunburn blisters on shoulders"], context_text="Started a new blood pressure pill"
+    )
+    assert sunburn.acuity == "ROUTINE"
+
+    cold_sore = screen_red_flags(["fever blister on lip"], context_text="started a new drug")
+    assert cold_sore.acuity == "ROUTINE"
+
+
+def test_unexplained_or_severe_blisters_still_escalate_across_fields() -> None:
+    plain = screen_red_flags(["blisters on my arms and chest"], context_text="Started lamotrigine")
+    assert plain.is_emergency is True
+    assert any(m.rule_id == "RF-SCAR-04" for m in plain.matches)
+
+    # Severe mucosal involvement overrides the benign-location exclusion.
+    override = screen_red_flags(
+        ["blisters on my feet", "mouth sores"], context_text="Started a new antibiotic pill"
+    )
+    assert override.is_emergency is True
+
+    # Original multi-field vignette (RF-04 style) keeps escalating.
+    multi = screen_red_flags(["blistering rash", "fever"], context_text="started lamotrigine")
+    assert any(m.rule_id == "RF-SCAR-04" for m in multi.matches)
+
+
+def test_sepsis_rule_ignores_benign_fever_and_confusion_phrases() -> None:
+    res = screen_red_flags(["hay fever"], context_text="Some confusion about my antihistamine dose")
+    assert res.acuity == "ROUTINE"
+
+    historical = screen_red_flags(["fever"], context_text="fainting spells as a child")
+    assert not any(m.rule_id == "RF-SEPSIS-06" for m in historical.matches)
+
+    real = screen_red_flags(["fever", "confusion"])
+    assert any(m.rule_id == "RF-SEPSIS-06" for m in real.matches)
+    assert real.is_emergency is True
