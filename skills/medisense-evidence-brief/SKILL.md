@@ -65,5 +65,6 @@ python3 scripts/medisense_lite.py verify-citations \
   --text-file /tmp/draft_brief.md
 ```
 
+- Piping a draft? Use `--text-file -` to read it from stdin, or `--text "..."` for an inline string.
 - If `medisense-mcp` is attached, you may call `verify_citations` instead.
 - If `passed` is `false`, remove any unverified IDs and include the mandatory non-diagnostic disclaimer before delivering the response.

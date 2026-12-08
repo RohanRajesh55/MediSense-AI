@@ -376,3 +376,99 @@ def test_lite_combination_ingredients_and_weak_fuzzy_matches(monkeypatch, capsys
         'patient.drug.medicinalproduct:"hydrocodone"'
     ) in faers
     assert lite.split_ingredients("a / b, a") == ["a", "b"]
+
+
+def test_lite_special_populations_match_shared_fixture(monkeypatch) -> None:
+    lite = _load_lite()
+    fixtures = json.loads(
+        (ROOT / "tests" / "fixtures" / "openfda_special_populations.json").read_text("utf-8")
+    )
+    monkeypatch.setattr(
+        lite, "_normalize_drug", lambda med, cache: {"ingredient": "testmed", "rxcui": "999999"}
+    )
+    for case in fixtures:
+
+        def fake(url, params=None, cache=None, _label=case["label"]):
+            if url.endswith("/drug/label.json"):
+                return {"results": [_label]}
+            return {"results": []}
+
+        monkeypatch.setattr(lite, "_http_get_json", fake)
+        report = lite._drug_safety("testmed", [], None)
+        assert report["special_populations"] == case["expected"], case["id"]
+
+
+def test_lite_strips_html_headers_and_truncates_on_word_boundaries(monkeypatch) -> None:
+    lite = _load_lite()
+    monkeypatch.setattr(
+        lite, "_normalize_drug", lambda med, cache: {"ingredient": "testmed", "rxcui": "999999"}
+    )
+    boxed = (
+        "<p>BOXED WARNING: <b>RISK OF SERIOUS</b>&nbsp;cardiovascular and gastrointestinal "
+        "events.</p><table><tr><td>" + "Nonsteroidal anti-inflammatory drugs increase risk. " * 30
+    )
+
+    def fake(url, params=None, cache=None):
+        if url.endswith("/drug/label.json"):
+            return {"results": [{"boxed_warning": [boxed], "warnings": ["<p>WARNINGS Rash.</p>"]}]}
+        return {"results": []}
+
+    monkeypatch.setattr(lite, "_http_get_json", fake)
+    report = lite._drug_safety("testmed", [], None)
+    text = report["boxed_warning"]
+    assert "<" not in text and "&nbsp;" not in text and "BOXED WARNING" not in text
+    assert text.startswith("RISK OF SERIOUS cardiovascular")
+    assert text.endswith("…") and len(text) <= 700
+    assert text[:-1].split(" ")[-1] in "Nonsteroidal anti-inflammatory drugs increase risk.".split()
+    assert report["warnings_excerpt"] == "Rash."
+
+
+def test_lite_uses_fourth_bare_ingredient_label_fallback(monkeypatch) -> None:
+    lite = _load_lite()
+    monkeypatch.setattr(
+        lite, "_normalize_drug", lambda med, cache: {"ingredient": "zzdrug", "rxcui": "1"}
+    )
+    searches: list[str] = []
+
+    def fake(url, params=None, cache=None):
+        if url.endswith("/drug/label.json"):
+            searches.append(params["search"])
+            if params["search"] == '"zzdrug"':
+                return {"results": [{"boxed_warning": ["Found via bare query."]}]}
+            return None
+        return {"results": []}
+
+    monkeypatch.setattr(lite, "_http_get_json", fake)
+    report = lite._drug_safety("ZZBrand", [], None)
+    assert searches == [
+        'openfda.rxcui:"1"',
+        'openfda.generic_name:"zzdrug"',
+        'openfda.brand_name:"ZZBrand"',
+        '"zzdrug"',
+    ]
+    assert report["boxed_warning"] == "Found via bare query."
+
+
+def test_lite_verify_citations_accepts_stdin_and_inline_text() -> None:
+    draft = "Citing PMID:38001122. For educational purposes only; not medical advice."
+    base = [
+        sys.executable,
+        str(LITE_CLI),
+        "verify-citations",
+        "--registry-json",
+        '["PMID:38001122"]',
+    ]
+    piped = subprocess.run(
+        [*base, "--text-file", "-"], input=draft, capture_output=True, text=True, check=False
+    )
+    assert piped.returncode == 0, piped.stderr
+    assert json.loads(piped.stdout)["verified_ids"] == ["PMID:38001122"]
+
+    inline = subprocess.run(
+        [*base, "--text", "See PMID:99999999. Not medical advice."],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert inline.returncode == 1
+    assert json.loads(inline.stdout)["unverified_ids"] == ["PMID:99999999"]

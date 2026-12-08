@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import html
 import json
 import os
 import re
@@ -811,6 +812,240 @@ def _normalize_drug(name: str, cache: LiteCache) -> dict[str, Any]:
     }
 
 
+
+# --- OpenFDA label text cleaning (kept in sync with src/medisense/connectors/openfda.py) ---
+
+_HTML_TAG_RE = re.compile(r"<[a-zA-Z/!?][^>]*>")
+_WHITESPACE_RE = re.compile(r"[\s\u00a0]+")
+_SPACE_BEFORE_PUNCT_RE = re.compile(r"\s+([,;:\)\].])")
+_SPACE_AFTER_OPEN_PAREN_RE = re.compile(r"\(\s+")
+
+_PARENT_HEADING_RE = re.compile(
+    r"^8(?:\.0)?\s+USE\s+IN\s+SPECIFIC\s+POPULATIONS\s*:?\s*",
+    re.IGNORECASE,
+)
+_NUMBERED_HEADING_RE = re.compile(
+    r"^(?:"
+    r"(?:\d+(?:\.\d+)*\.?\s+)(?:Pregnancy|Lactation|Nursing\s+Mothers|Pediatric\s+Use|Geriatric\s+Use|Use\s+in\s+Specific\s+Populations)\b\s*:?\s*"
+    r"|[1-9]\d?(?:\.\d+)+\.?(?:\s+(?=[A-Z])|\s*$)"
+    r")",
+    re.IGNORECASE,
+)
+_COLON_HEADING_RE = re.compile(
+    r"^(?:Pregnancy|Lactation|Nursing\s+Mothers|Pediatric\s+Use|Geriatric\s+Use|Use\s+in\s+Specific\s+Populations)\s*:\s*",
+    re.IGNORECASE,
+)
+_CAPS_HEADING_RE = re.compile(
+    r"^(?:PREGNANCY|LACTATION|NURSING\s+MOTHERS|PEDIATRIC\s+USE|GERIATRIC\s+USE|USE\s+IN\s+SPECIFIC\s+POPULATIONS)(?:\s+|$)"
+)
+_TITLE_HEADING_RE = re.compile(
+    r"^(?:Nursing\s+Mothers|Pediatric\s+Use|Geriatric\s+Use|Use\s+in\s+Specific\s+Populations)(?=\s+[A-Z0-9]|$)\s*"
+)
+_SUBHEADING_COLON_RE = re.compile(
+    r"^(?:Risk\s+Summary|Clinical\s+Considerations|Animal\s+Data|Human\s+Data|Data|Summary)\s*:\s*",
+    re.IGNORECASE,
+)
+_SUBHEADING_GLUED_RE = re.compile(
+    r"^(?:Risk\s+Summary|RISK\s+SUMMARY|Clinical\s+Considerations|CLINICAL\s+CONSIDERATIONS"
+    r"|Animal\s+Data|ANIMAL\s+DATA|Human\s+Data|HUMAN\s+DATA|Data|DATA|Summary|SUMMARY)"
+    r"(?=\s+[A-Z0-9]|$)\s*"
+)
+
+_ABBREVIATIONS = frozenset(
+    {
+        "dr.",
+        "mr.",
+        "mrs.",
+        "ms.",
+        "prof.",
+        "sr.",
+        "jr.",
+        "e.g.",
+        "i.e.",
+        "vs.",
+        "etc.",
+        "al.",
+        "fig.",
+        "no.",
+        "vol.",
+        "approx.",
+        "est.",
+        "incl.",
+        "ref.",
+        "sec.",
+        "ch.",
+        "pt.",
+        "pts.",
+        "wt.",
+        "u.s.",
+        "u.k.",
+        "u.s.a.",
+        "a.m.",
+        "p.m.",
+    }
+)
+_MULTI_DOT_ABBREV_RE = re.compile(r"^(?:[A-Za-z]\.){2,}$")
+_SENTENCE_BOUNDARY_RE = re.compile(r'([.!?][)"\'\]]*)\s+')
+_BULLET_SPLIT_RE = re.compile(r"\s*[•●▪]\s+")
+_LEADING_BULLET_RE = re.compile(r"^[•●▪]\s*")
+_HAS_LETTER_RE = re.compile(r"[A-Za-z]")
+_MIN_BULLET_LEN = 10
+
+
+def _strip_leading_heading(text: str) -> str:
+    prev: str | None = None
+    while prev != text:
+        prev = text
+        for pattern in (
+            _PARENT_HEADING_RE,
+            _NUMBERED_HEADING_RE,
+            _COLON_HEADING_RE,
+            _CAPS_HEADING_RE,
+            _TITLE_HEADING_RE,
+            _SUBHEADING_COLON_RE,
+            _SUBHEADING_GLUED_RE,
+        ):
+            text = pattern.sub("", text, count=1).lstrip()
+    return text
+
+
+def _is_non_breaking_dot(text: str, dot_end: int) -> bool:
+    """Return True when the period ending at dot_end belongs to an abbreviation."""
+    before = text[:dot_end]
+    last_space = max(before.rfind(" "), before.rfind("\t"), before.rfind("\n"))
+    token = before[last_space + 1 :].lstrip("([\"'")
+    if token.endswith(".") and len(token) > 1 and token[-2] in ")]\"'":
+        inner = token[:-1].rstrip(")]\"'")
+        if inner.endswith("."):
+            token = inner
+    if not token.endswith("."):
+        return False
+    return token.lower() in _ABBREVIATIONS or bool(_MULTI_DOT_ABBREV_RE.match(token))
+
+
+def _split_sentences(text: str) -> list[str]:
+    segments = [
+        _LEADING_BULLET_RE.sub("", seg).strip()
+        for seg in _BULLET_SPLIT_RE.split(text)
+        if seg.strip()
+    ]
+    sentences: list[str] = []
+    for segment in segments:
+        start = 0
+        for match in _SENTENCE_BOUNDARY_RE.finditer(segment):
+            punct = match.group(1)
+            punct_end = match.start() + len(punct)
+            if punct.startswith(".") and _is_non_breaking_dot(segment, match.start() + 1):
+                continue
+            chunk = segment[start:punct_end].strip()
+            if chunk:
+                sentences.append(chunk)
+            start = match.end()
+        tail = segment[start:].strip()
+        if tail:
+            sentences.append(tail)
+    return sentences
+
+
+def _truncate_word_boundary(text: str, max_len: int) -> str:
+    if len(text) <= max_len:
+        return text
+    if max_len <= 1:
+        return text[:max_len]
+    prefix = text[: max_len - 1]
+    cut = prefix.rfind(" ")
+    if cut > 0:
+        return f"{prefix[:cut].rstrip()}…"
+    return f"{prefix}…"
+
+
+def _is_meaningful_bullet(item: str) -> bool:
+    if not _HAS_LETTER_RE.search(item):
+        return False
+    return len(item) >= _MIN_BULLET_LEN or (len(item) >= 5 and item.endswith("."))
+
+
+def _to_bullets(
+    raw: str | list[str] | None,
+    max_items: int = 12,
+    max_len: int = 280,
+) -> list[str]:
+    """Clean OpenFDA label narrative into concise, deduplicated bullet items."""
+    if raw is None or max_items <= 0:
+        return []
+    if isinstance(raw, list):
+        joined = " ".join(str(v) for v in raw if v is not None)
+    else:
+        joined = str(raw)
+    if not joined or not joined.strip():
+        return []
+
+    cleaned = _HTML_TAG_RE.sub(" ", joined)
+    cleaned = html.unescape(cleaned)
+    cleaned = _WHITESPACE_RE.sub(" ", cleaned).strip()
+    cleaned = _SPACE_BEFORE_PUNCT_RE.sub(r"\1", cleaned)
+    cleaned = _SPACE_AFTER_OPEN_PAREN_RE.sub("(", cleaned)
+    cleaned = _strip_leading_heading(cleaned)
+    if not cleaned:
+        return []
+
+    bullets: list[str] = []
+    seen: set[str] = set()
+    for sentence in _split_sentences(cleaned):
+        item = sentence.strip()
+        if not _is_meaningful_bullet(item):
+            continue
+        key = item.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        bullets.append(_truncate_word_boundary(item, max_len))
+
+    if len(bullets) > max_items:
+        omitted = len(bullets) - max_items
+        noun = "item" if omitted == 1 else "items"
+        return [*bullets[:max_items], f"+{omitted} more {noun} on the full FDA label."]
+    return bullets
+
+
+_SECTION_HEADING_RE = re.compile(
+    r"^(?:\d+(?:\.\d+)*\.?\s+)?(?:BOXED\s+WARNING|WARNINGS?\s+AND\s+PRECAUTIONS|WARNINGS?"
+    r"|ADVERSE\s+REACTIONS|CONTRAINDICATIONS|DRUG\s+INTERACTIONS)"
+    r"(?:\s*\(What\s+is\s+this\?\))?\s*:?\s*",
+    re.IGNORECASE,
+)
+
+
+def _clean_label_text(values: list[str] | None, max_chars: int) -> str | None:
+    """Strip HTML/entities and redundant section headers, then cut on a word boundary."""
+    if not values:
+        return None
+    joined = " ".join(str(v) for v in values if v is not None)
+    cleaned = _HTML_TAG_RE.sub(" ", joined)
+    cleaned = html.unescape(cleaned)
+    cleaned = _WHITESPACE_RE.sub(" ", cleaned).strip()
+    cleaned = _SPACE_BEFORE_PUNCT_RE.sub(r"\1", cleaned)
+    cleaned = _SPACE_AFTER_OPEN_PAREN_RE.sub("(", cleaned)
+    cleaned = _SECTION_HEADING_RE.sub("", cleaned, count=1).strip()
+    if not cleaned:
+        return None
+    return _truncate_word_boundary(cleaned, max_chars)
+
+
+def _special_populations(rec: dict[str, Any]) -> dict[str, list[str]]:
+    preg_breast_fallback = _to_bullets(rec.get("pregnancy_or_breast_feeding"))
+    return {
+        "pregnancy": _to_bullets(rec.get("pregnancy")) or preg_breast_fallback,
+        "lactation": (
+            _to_bullets(rec.get("lactation"))
+            or _to_bullets(rec.get("nursing_mothers"))
+            or preg_breast_fallback
+        ),
+        "pediatric": _to_bullets(rec.get("pediatric_use")),
+        "geriatric": _to_bullets(rec.get("geriatric_use")),
+    }
+
+
 def _normalize_symptom_text(value: str) -> str:
     return re.sub(r"[\s_]+", " ", value).strip().lower()
 
@@ -854,6 +1089,9 @@ def _drug_safety(med: str, symptoms: list[str], cache: LiteCache) -> dict[str, A
         queries.append(" AND ".join(f'openfda.generic_name:"{i}"' for i in ingredients))
     if med and med.lower() not in {i.lower() for i in ingredients}:
         queries.append(f'openfda.brand_name:"{med}"')
+    if ingredients:
+        # Fourth fallback (parity with core/Worker): bare ingredient full-text query.
+        queries.append(" AND ".join(f'"{i}"' for i in ingredients))
     rec = None
     for q in queries:
         label_data = _http_get_json(
@@ -880,11 +1118,12 @@ def _drug_safety(med: str, symptoms: list[str], cache: LiteCache) -> dict[str, A
         {"term": r["term"], "count": r["count"]}
         for r in (faers_data or {}).get("results") or []
     ]
-    boxed = " ".join((rec or {}).get("boxed_warning") or [])[:500] or None
-    warn_raw = (rec or {}).get("warnings_and_cautions") or (rec or {}).get("warnings") or []
-    warnings = " ".join(warn_raw)[:500] or None
-    adverse = " ".join((rec or {}).get("adverse_reactions") or [])[:500] or None
-    contraindications = " ".join((rec or {}).get("contraindications") or [])[:500] or None
+    label = rec or {}
+    boxed = _clean_label_text(label.get("boxed_warning"), 700)
+    warn_raw = label.get("warnings_and_cautions") or label.get("warnings") or []
+    warnings = _clean_label_text(warn_raw, 550)
+    adverse = _clean_label_text(label.get("adverse_reactions"), 650)
+    contraindications = _clean_label_text(label.get("contraindications"), 450)
     symptom_matches = _match_symptoms_against_text(
         symptoms, [boxed, warnings, adverse, contraindications], faers
     )
@@ -892,6 +1131,7 @@ def _drug_safety(med: str, symptoms: list[str], cache: LiteCache) -> dict[str, A
         "normalized": norm,
         "boxed_warning": boxed,
         "warnings_excerpt": warnings,
+        "special_populations": _special_populations(label),
         "faers_top_reactions": faers,
         "symptom_label_matches": symptom_matches,
         "faers_caveat": FAERS_CAVEAT,
@@ -996,7 +1236,9 @@ def main() -> int:
 
     p_vc = sub.add_parser("verify-citations")
     p_vc.add_argument("--registry-json", required=True)
-    p_vc.add_argument("--text-file", required=True)
+    src = p_vc.add_mutually_exclusive_group(required=True)
+    src.add_argument("--text-file", help="Path to the draft, or '-' to read it from stdin")
+    src.add_argument("--text", help="Draft text passed inline")
     p_vc.add_argument("--no-disclaimer-check", action="store_true")
 
     args = parser.parse_args()
@@ -1007,7 +1249,12 @@ def main() -> int:
 
     if args.cmd == "verify-citations":
         reg = json.loads(args.registry_json)
-        txt = Path(args.text_file).read_text(encoding="utf-8")
+        if args.text is not None:
+            txt = args.text
+        elif args.text_file == "-":
+            txt = sys.stdin.read()
+        else:
+            txt = Path(args.text_file).read_text(encoding="utf-8")
         res = verify_citations(txt, reg, require_disclaimer=not args.no_disclaimer_check)
         print(json.dumps(res, indent=2))
         return 0 if res["passed"] else 1
