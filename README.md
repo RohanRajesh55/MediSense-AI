@@ -64,7 +64,7 @@ flowchart TB
 
 ### Web Workbench Pages
 - **Home:** Overview, 3-step verification flow, official FDA/NIH data sources summary, FAQ accordion, and 3 one-click clinical examples (`Ozempic + type 2 diabetes`, `Advil + stomach pain`, `Emergency red-flag test`).
-- **Evidence Lookup:** Guided medication/condition/symptom form with `Cmd/Ctrl + Enter` submit, `AbortController` cancellation, triage banner, bulleted FDA label breakdowns, FAERS horizontal reaction charts, ClinicalTrials responsive table/cards, expandable PubMed citations, and collapsed `Technical Source Log`.
+- **Evidence Lookup:** Guided medication/condition/symptom form with `Cmd/Ctrl + Enter` submit, `AbortController` cancellation, triage banner, bulleted FDA label breakdowns, FAERS horizontal reaction charts, ClinicalTrials responsive table/cards, expandable PubMed citations, collapsed `Technical Source Log`, and a client-side doctor-visit export (`Download summary (.md)` + `Print / save as PDF` print view) that keeps the non-diagnostic disclaimer and never uploads or stores the brief.
 - **Emergency Guide:** Reference table/cards of the 12 red-flag rules plus an interactive phrasing/negation tester using international emergency wording (`112 / 911 / 999`).
 - **Citation Checker:** Deterministic verifier for checking drafted summaries against verified `PMID`/`NCT`/`RxCUI` IDs.
 - **Guide & Legal Policies:** Plain-English user guide, unobtrusive developer integration snippets (MCP, REST API, CLI), collapsible engineering regression summary, and footer-linked **Disclaimer**, **Privacy Policy**, and **Terms of Use**.
