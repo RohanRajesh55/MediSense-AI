@@ -1,9 +1,11 @@
 import evalScorecard from "../../evals/results.json";
 import {
+  interleaveUnique,
   lookupDrugSafety,
   normalizeDrug,
   searchClinicalTrials,
   searchPubMed,
+  splitIngredients,
 } from "./connectors";
 import { MANDATORY_DISCLAIMER, screenRedFlags, verifyCitations } from "./safety";
 import type {
@@ -14,6 +16,9 @@ import type {
   SourceStatus,
   ToolTraceEntry,
 } from "./types";
+
+// Cap on distinct medications/ingredients queried against ClinicalTrials.gov and PubMed.
+const MAX_EVIDENCE_QUERY_TERMS = 4;
 
 const CSP_POLICY =
   "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'";
@@ -313,44 +318,82 @@ export default {
           sourceStatuses.push({ source: "rxnorm_openfda", status: "skipped" });
         }
 
-        const normalizedMeds =
-          reports.length > 0
-            ? reports.map((r) =>
-                (r.normalized.ingredient_name ?? r.query).split(",")[0].trim(),
-              )
-            : medications;
+        // Every entered medication (and every ingredient of combination products) feeds the
+        // trial and literature lookups, not just the first one.
+        const ingredientList = [
+          ...new Set(
+            reports.flatMap((r) => splitIngredients(r.normalized.ingredient_name ?? r.query)),
+          ),
+        ];
+        const normalizedMeds = ingredientList.length > 0 ? ingredientList : medications;
+        const queryMeds = normalizedMeds.slice(0, MAX_EVIDENCE_QUERY_TERMS);
         const trialCond = condition ?? (symptoms.length > 0 ? symptoms.slice(0, 3).join(", ") : null);
-        const trialIntr = normalizedMeds[0] ?? null;
-        const pubmedTerms = [condition, normalizedMeds[0], symptoms[0]].filter(
-          (x): x is string => Boolean(x),
-        );
-        const pubmedPrimary = pubmedTerms.slice(0, 2).map((t) => `"${t}"`).join(" AND ");
+        const trialIntr = queryMeds[0] ?? null;
+
+        const pubmedQueries: Array<{ query: string; first: string }> = [];
+        for (const med of queryMeds.length > 0 ? queryMeds : [null]) {
+          const terms = [condition, med, symptoms[0]].filter((x): x is string => Boolean(x));
+          if (terms.length === 0) continue;
+          const query = terms.slice(0, 2).map((t) => `"${t}"`).join(" AND ");
+          if (!pubmedQueries.some((q) => q.query === query)) {
+            pubmedQueries.push({ query, first: terms[0] });
+          }
+        }
+        const pubmedPrimary = pubmedQueries[0]?.query ?? "";
 
         const pubmedOpts = { apiKey: env.PUBMED_API_KEY, email: env.PUBMED_EMAIL };
         const [trialsSettled, pubmedSettled] = await Promise.allSettled([
-          searchClinicalTrials(env.DB, trialCond, trialIntr, 4),
           (async () => {
-            if (!pubmedPrimary) return { articles: [] as PubMedArticle[], traces: [] as ToolTraceEntry[] };
-            const first = await searchPubMed(env.DB, pubmedPrimary, 4, pubmedOpts);
-            if (first.articles.length === 0 && pubmedTerms.length > 1) {
-              const fb = await searchPubMed(env.DB, `"${pubmedTerms[0]}"`, 4, pubmedOpts);
-              return { articles: fb.articles, traces: [...first.traces, ...fb.traces] };
+            const interventions: Array<string | null> = queryMeds.length > 0 ? queryMeds : [null];
+            const results = await Promise.all(
+              interventions.map((intr) => searchClinicalTrials(env.DB, trialCond, intr, 4)),
+            );
+            return {
+              trials: interleaveUnique(
+                results.map((r) => r.trials),
+                (t) => t.nct_id,
+                4,
+              ),
+              traces: results.map((r) => r.trace),
+            };
+          })(),
+          (async () => {
+            if (pubmedQueries.length === 0) {
+              return { articles: [] as PubMedArticle[], traces: [] as ToolTraceEntry[] };
             }
-            return first;
+            const groups: PubMedArticle[][] = [];
+            const allTraces: ToolTraceEntry[] = [];
+            // Sequential so NCBI pacing applies between queries.
+            for (const q of pubmedQueries) {
+              const res = await searchPubMed(env.DB, q.query, 4, pubmedOpts);
+              groups.push(res.articles);
+              allTraces.push(...res.traces);
+            }
+            if (groups.every((g) => g.length === 0)) {
+              const fallback = `"${pubmedQueries[0].first}"`;
+              if (!pubmedQueries.some((q) => q.query === fallback)) {
+                const fb = await searchPubMed(env.DB, fallback, 4, pubmedOpts);
+                groups.push(fb.articles);
+                allTraces.push(...fb.traces);
+              }
+            }
+            return { articles: interleaveUnique(groups, (a) => a.pmid, 4), traces: allTraces };
           })(),
         ]);
 
         let trialList: ClinicalTrialSummary[] = [];
         if (trialsSettled.status === "fulfilled") {
           trialList = trialsSettled.value.trials;
-          traces.push(trialsSettled.value.trace);
+          const trialTraces = trialsSettled.value.traces;
+          traces.push(...trialTraces);
+          const trialErrors = trialTraces.filter((t) => t.status === "error");
           if (!trialCond && !trialIntr) {
             sourceStatuses.push({ source: "clinical_trials", status: "skipped" });
-          } else if (trialsSettled.value.trace.status === "error") {
+          } else if (trialErrors.length > 0 && trialErrors.length === trialTraces.length) {
             sourceStatuses.push({
               source: "clinical_trials",
               status: "error",
-              message: `ClinicalTrials.gov error (${trialsSettled.value.trace.detail ?? "timeout"}).`,
+              message: `ClinicalTrials.gov error (${trialErrors[0].detail ?? "timeout"}).`,
             });
           } else {
             sourceStatuses.push({

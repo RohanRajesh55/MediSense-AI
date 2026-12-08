@@ -32,7 +32,7 @@ Add `medisense` to your MCP client configuration (`~/.claude.json`, `.cursor/mcp
 | `screen_red_flags` | Deterministic negation-aware emergency triage | `symptoms: list[str]`, `context_text: str` |
 | `normalize_medication` | Brand/typo normalization via NLM RxNorm | `drug_name: str` |
 | `lookup_drug_safety` | RxNorm + OpenFDA SPL warnings & FAERS counts | `medication: str`, `symptoms?: list[str]` |
-| `find_clinical_trials` | Active recruiting studies on ClinicalTrials.gov v2 | `condition?`, `intervention?`, `recruiting_only`, `limit` |
+| `find_clinical_trials` | Recruiting studies on ClinicalTrials.gov v2 (falls back to active-not-recruiting / completed when none are recruiting) | `condition?`, `intervention?`, `recruiting_only`, `limit` |
 | `search_pubmed_evidence` | Verified PMIDs, journal metadata, and DOIs | `query: str`, `limit: int` |
 | `verify_citations` | Blocks unverified `PMID`/`NCT`/`RxCUI` IDs & missing disclaimers | `text: str`, `verified_registry: list[str]` |
 | `build_evidence_brief` | End-to-end concurrent orchestration + registry | `symptoms?`, `medications?`, `condition?`, `context_text?` |
@@ -72,6 +72,7 @@ curl -X POST http://127.0.0.1:8000/api/v1/evidence-brief \
 - **Bounds:** `medications` max 10 items, `symptoms` max 25 items, `condition` max 200 chars, `context_text` max 2000 chars. Invalid requests return HTTP `422` with `{"error": {"code": "VALIDATION_ERROR", ...}}`.
 - **Rate Limiting (FastAPI):** Defaults to 30 requests/min per IP on live-query routes (`MEDISENSE_RATE_LIMIT_PER_MIN`). Returns `429` with `Retry-After`.
 - **Client identity behind proxies:** By default the limiter keys on the TCP peer address and ignores `X-Forwarded-For` / `CF-Connecting-IP`, which callers can forge. Set `MEDISENSE_TRUST_PROXY_HEADERS=1` (or `create_app(trust_proxy_headers=True)`) when running behind a reverse proxy that appends to `X-Forwarded-For` (Render, nginx); the right-most hop is used. Use `MEDISENSE_TRUST_PROXY_HEADERS=cloudflare` only when all traffic arrives through Cloudflare, to also honor `CF-Connecting-IP`. Idle client buckets are evicted automatically and expired SQLite cache rows are purged at startup.
+- **Multi-medication evidence:** Evidence briefs query ClinicalTrials.gov and PubMed for every entered medication (up to 4 distinct ingredients, including each ingredient of combination products such as `acetaminophen, hydrocodone`) and merge results round-robin, de-duplicated by `nct_id` / `pmid`. RxNorm `approximateTerm` hits are accepted only when the candidate name is ≥75% similar to the input, so unrelated strings stay `unmapped`.
 - **NCBI E-utilities pacing:** PubMed calls are spaced to 3 req/s (10 req/s when `PUBMED_API_KEY` is set) in the Python core (also when a custom `httpx` client is injected), the Worker (`wrangler secret put PUBMED_API_KEY` / `PUBMED_EMAIL`), and `medisense_lite.py`. `429`/`5xx` responses are retried with `Retry-After` honored, and the API key is redacted from `tool_trace` endpoints and cache keys.
 - **Fault Isolation:** Each upstream API has an explicit timeout (`9.5s` Worker / `10s` Python). If one source fails, the remaining sources still return `200` with per-source status in `source_statuses`.
 

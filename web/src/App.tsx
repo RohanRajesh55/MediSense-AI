@@ -813,10 +813,16 @@ export function App() {
                       <div>
                         {brief.clinical_trials.length === 0 ? (
                           <p className="text-sm text-[#4B5563]">
-                            No recruiting trials matched this query.
+                            No recruiting, active, or completed trials matched this query.
                           </p>
                         ) : (
                           <>
+                            {brief.clinical_trials.every((t) => t.status !== "RECRUITING") && (
+                              <p className="mb-3 text-xs text-[#4B5563]">
+                                No recruiting studies were found, so active (not recruiting) and
+                                completed studies are shown instead.
+                              </p>
+                            )}
                             {/* Mobile stacked trial cards */}
                             <div className="space-y-3 md:hidden">
                               {brief.clinical_trials.map((trial) => (
