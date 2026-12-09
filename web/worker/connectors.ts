@@ -124,7 +124,45 @@ const CTGOV_FALLBACK_STATUSES = "ACTIVE_NOT_RECRUITING,COMPLETED";
 // interaction (labels often name drug classes rather than individual drugs).
 export const LABEL_SECTIONS = ["drug_interactions", "contraindications"] as const;
 export type LabelSections = Record<(typeof LABEL_SECTIONS)[number], string>;
-const MAX_MENTION_EXCERPT = 280;
+const FULL_LABEL_MAX_CHARS = 16000;
+
+function extractFullLabelSections(labelRecord: Record<string, unknown> | null): Record<string, string> {
+  if (!labelRecord) return {};
+  const fallbackPreg = cleanLabelText(labelRecord.pregnancy_or_breast_feeding as string[] | undefined);
+  const rawMap: Array<[string, string]> = [
+    ["boxed_warning", cleanLabelText(labelRecord.boxed_warning as string[] | undefined)],
+    [
+      "warnings",
+      cleanLabelText(
+        (labelRecord.warnings_and_cautions as string[] | undefined) ??
+          (labelRecord.warnings as string[] | undefined),
+      ),
+    ],
+    ["adverse_reactions", cleanLabelText(labelRecord.adverse_reactions as string[] | undefined)],
+    ["drug_interactions", cleanLabelText(labelRecord.drug_interactions as string[] | undefined)],
+    ["contraindications", cleanLabelText(labelRecord.contraindications as string[] | undefined)],
+    [
+      "pregnancy",
+      cleanLabelText(labelRecord.pregnancy as string[] | undefined) || fallbackPreg,
+    ],
+    [
+      "lactation",
+      cleanLabelText(labelRecord.lactation as string[] | undefined) ||
+        cleanLabelText(labelRecord.nursing_mothers as string[] | undefined) ||
+        fallbackPreg,
+    ],
+    ["pediatric", cleanLabelText(labelRecord.pediatric_use as string[] | undefined)],
+    ["geriatric", cleanLabelText(labelRecord.geriatric_use as string[] | undefined)],
+  ];
+  const out: Record<string, string> = {};
+  for (const [k, text] of rawMap) {
+    if (!text) continue;
+    out[k] = text.length > FULL_LABEL_MAX_CHARS ? truncateWordBoundary(text, FULL_LABEL_MAX_CHARS) : text;
+  }
+  return out;
+}
+
+const MAX_MENTION_EXCERPT = 1200;
 const MIN_MENTION_TERM_LEN = 3;
 
 function escapeRegex(value: string): string {
@@ -1225,8 +1263,19 @@ export async function lookupDrugSafety(
     geriatric: toBullets(labelRecord?.geriatric_use),
   };
 
+  const fullSections = extractFullLabelSections(labelRecord as Record<string, unknown> | null);
+
   const combinedLabel = normalizeSymptomText(
-    [boxed, ...warningsList, adverse, contraindications].filter(Boolean).join(" "),
+    [
+      boxed,
+      ...warningsList,
+      adverse,
+      contraindications,
+      fullSections.warnings,
+      fullSections.adverse_reactions,
+    ]
+      .filter(Boolean)
+      .join(" "),
   );
   const faersNames = faersSignals.map((signal) => normalizeSymptomText(signal.term));
   const symptomMatches: string[] = [];
@@ -1278,6 +1327,7 @@ export async function lookupDrugSafety(
       adverse_reactions_summary: adverse,
       drug_interactions_summary: interactions,
       contraindications_summary: contraindications,
+      ...(Object.keys(fullSections).length > 0 ? { full_label_sections: fullSections } : {}),
       special_populations: specialPopulations,
       faers_top_reactions: faersSignals,
       symptom_label_matches: symptomMatches,
@@ -1400,7 +1450,7 @@ export async function searchClinicalTrials(
         elig?.healthyVolunteers !== undefined ? Boolean(elig.healthyVolunteers) : null,
       eligibility_excerpt: excerpt(
         elig?.eligibilityCriteria ? [elig.eligibilityCriteria] : undefined,
-        360,
+        3000,
       ),
       locations: locs,
       url: `https://clinicaltrials.gov/study/${nctId}`,

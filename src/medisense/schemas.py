@@ -108,6 +108,7 @@ class FDADrugSafetyReport(BaseModel):
     adverse_reactions_summary: str | None = None
     drug_interactions_summary: str | None = None
     contraindications_summary: str | None = None
+    full_label_sections: dict[str, str] = Field(default_factory=dict)
     special_populations: SpecialPopulations = Field(default_factory=SpecialPopulations)
     faers_top_reactions: list[AdverseReactionSignal] = Field(default_factory=list)
     symptom_label_matches: list[str] = Field(default_factory=list)

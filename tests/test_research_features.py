@@ -123,6 +123,9 @@ def _research_handler(request: httpx.Request) -> httpx.Response:
                         {
                             "openfda": {"brand_name": ["ADVIL"], "generic_name": ["IBUPROFEN"]},
                             "boxed_warning": ["NSAIDs increase serious GI bleeding events."],
+                            "warnings_and_cautions": [
+                                "Cardiovascular risk sentence one with clinical details. " * 20
+                            ],
                             "adverse_reactions": ["Nausea, dyspepsia, stomach pain."],
                             "drug_interactions": [
                                 "Concomitant anticoagulants increase bleeding risk."
@@ -244,6 +247,10 @@ async def test_service_end_to_end_research_enrichment() -> None:
     # MedDRA synonym mapping on label + negative control stays absent
     assert any("heartburn [via dyspepsia]" in m for m in ibu.symptom_label_matches)
     assert not any("ankle sprain" in m for m in ibu.symptom_label_matches)
+
+    # Full clean label sections are retained beyond the 550-char summary cap
+    assert len(ibu.full_label_sections["warnings"]) > 800
+    assert len(ibu.warnings[0]) <= 555
 
     # RxClass EPC tag + FAERS disproportionality signal metrics
     assert "Nonsteroidal Anti-inflammatory Drug [EPC]" in ibu.drug_classes

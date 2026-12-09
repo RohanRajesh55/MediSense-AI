@@ -120,6 +120,10 @@ globalThis.fetch = async (input: RequestInfo | URL) => {
           {
             openfda: { brand_name: ["ADVIL"], generic_name: ["IBUPROFEN"] },
             boxed_warning: ["Serious GI bleeding risk."],
+            warnings_and_cautions: [
+              "Clinical trials of several COX-2 selective and nonselective nonsteroidal anti-inflammatory drugs of up to three years duration have shown an increased risk of serious cardiovascular thrombotic events, myocardial infarction, and stroke. " +
+                "Second warning sentence. Third warning sentence. Fourth warning sentence. Fifth warning sentence.",
+            ],
             adverse_reactions: ["Dyspepsia and nausea."],
             drug_interactions: ["Anticoagulants increase bleeding risk."],
           },
@@ -251,6 +255,9 @@ assert.ok(panelHtml.includes("<svg"));
 assert.ok(panelHtml.includes("Signal"));
 assert.ok(panelHtml.includes("CYP2C9"));
 assert.ok(!panelHtml.includes("<script>"), "no raw script tag in SVG/PGx/classes UI");
+assert.ok(panelHtml.includes("Read more"), "long label sentences expose interactive Read more toggle");
+assert.ok(panelHtml.includes("Show 2 more points"), "extra sentences expose Show more points toggle");
+assert.ok((ibu.full_label_sections?.warnings?.length ?? 0) > 250, "full_label_sections retains full FDA text");
 
 const md = buildBriefMarkdown(payload);
 assert.ok(md.includes("ROR ") && md.includes("PRR ") && md.includes("SIGNAL"));

@@ -1,5 +1,7 @@
+import { useState } from "react";
 import type { FDADrugSafetyReport } from "../types";
-import { extractFdaBullets } from "../utils/formatFda";
+import { extractAllFdaSentences } from "../utils/formatFda";
+import { ExpandableText } from "./ExpandableText";
 
 interface DrugSafetyPanelProps {
   reports: FDADrugSafetyReport[];
@@ -7,7 +9,15 @@ interface DrugSafetyPanelProps {
 
 const OVERFLOW_NOTICE_RE = /^\+\d+\s+more\s+items?\s+on\s+the\s+full\s+FDA\s+label\.$/;
 
-export function PopulationCard({ label, items }: { label: string; items: string[] }) {
+export function PopulationCard({
+  label,
+  items,
+  fullText,
+}: {
+  label: string;
+  items: string[];
+  fullText?: string;
+}) {
   if (items.length === 0) return null;
 
   const bulletItems = items.filter((item) => !OVERFLOW_NOTICE_RE.test(item));
@@ -22,7 +32,9 @@ export function PopulationCard({ label, items }: { label: string; items: string[
       {bulletItems.length > 0 && (
         <ul className="mt-2 max-w-[68ch] list-disc space-y-1.5 pl-4 text-sm leading-relaxed text-[#1F2937]">
           {bulletItems.map((item, i) => (
-            <li key={`${label}-${i}`}>{item}</li>
+            <li key={`${label}-${i}`}>
+              <ExpandableText text={item} previewChars={200} />
+            </li>
           ))}
         </ul>
       )}
@@ -31,6 +43,16 @@ export function PopulationCard({ label, items }: { label: string; items: string[
           {notice}
         </p>
       ))}
+      {fullText && (
+        <details className="mt-2.5 text-xs text-[#4B5563]">
+          <summary className="cursor-pointer font-medium text-[#0F766E] hover:underline">
+            Read official FDA label text
+          </summary>
+          <p className="mt-1.5 max-w-[68ch] border-l-2 border-[#D1D5DB] pl-3 leading-relaxed text-[#4B5563]">
+            <ExpandableText text={fullText} previewChars={1600} moreLabel="Read more" />
+          </p>
+        </details>
+      )}
     </details>
   );
 }
@@ -38,30 +60,106 @@ export function PopulationCard({ label, items }: { label: string; items: string[
 function BulletGroup({
   title,
   rawText,
+  fullRawText,
   maxBullets = 3,
 }: {
   title: string;
   rawText: string | null | undefined;
+  fullRawText?: string | null;
   maxBullets?: number;
 }) {
-  const bullets = extractFdaBullets(rawText, maxBullets);
-  if (bullets.length === 0) return null;
+  const [showAllBullets, setShowAllBullets] = useState(false);
+  const effectiveText = fullRawText || rawText;
+  const allBullets = extractAllFdaSentences(effectiveText);
+  if (allBullets.length === 0) return null;
+
+  const visibleBullets = showAllBullets ? allBullets : allBullets.slice(0, maxBullets);
+  const hiddenCount = allBullets.length - maxBullets;
 
   return (
     <div className="rounded-md border border-[#E5E7EB] bg-[#F8F9FA] p-3.5">
       <h4 className="text-xs font-semibold uppercase tracking-wide text-[#374151]">{title}</h4>
       <ul className="mt-2 max-w-[68ch] list-disc space-y-1.5 pl-4 text-sm leading-relaxed text-[#1F2937]">
-        {bullets.map((line, i) => (
-          <li key={`${title}-${i}`}>{line}</li>
+        {visibleBullets.map((line, i) => (
+          <li key={`${title}-${i}`}>
+            <ExpandableText text={line} previewChars={180} />
+          </li>
         ))}
       </ul>
-      {rawText && (
+      {hiddenCount > 0 && (
+        <button
+          type="button"
+          onClick={() => setShowAllBullets((prev) => !prev)}
+          className="mt-2 text-xs font-medium text-[#0F766E] hover:underline"
+        >
+          {showAllBullets ? "Show fewer points" : `Show ${hiddenCount} more ${hiddenCount === 1 ? "point" : "points"}`}
+        </button>
+      )}
+      {effectiveText && (
         <details className="mt-2.5 text-xs text-[#4B5563]">
           <summary className="cursor-pointer font-medium text-[#0F766E] hover:underline">
             Read official FDA label text
           </summary>
           <p className="mt-1.5 max-w-[68ch] border-l-2 border-[#D1D5DB] pl-3 leading-relaxed text-[#4B5563]">
-            {rawText}
+            <ExpandableText text={effectiveText} previewChars={1600} moreLabel="Read more" />
+          </p>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function BoxedWarningCallout({
+  summaryText,
+  fullRawText,
+}: {
+  summaryText: string | null;
+  fullRawText?: string | null;
+}) {
+  const [showAllBullets, setShowAllBullets] = useState(false);
+  const effectiveText = fullRawText || summaryText;
+  const allBullets = extractAllFdaSentences(effectiveText);
+  if (allBullets.length === 0) return null;
+
+  const visibleBullets = showAllBullets ? allBullets : allBullets.slice(0, 3);
+  const hiddenCount = allBullets.length - 3;
+
+  return (
+    <div className="mt-4 rounded-md border border-[#FECACA] bg-[#FEF2F2] p-4">
+      <div className="text-xs font-semibold uppercase tracking-wide text-[#B91C1C]">
+        FDA Boxed Warning — Key Points
+      </div>
+      <ul className="mt-2 max-w-[68ch] list-disc space-y-1.5 pl-4 text-sm leading-relaxed text-[#991B1B]">
+        {visibleBullets.map((point, i) => (
+          <li key={`bw-${i}`}>
+            <ExpandableText
+              text={point}
+              previewChars={180}
+              buttonClassName="ml-1 inline font-medium text-[#B91C1C] underline hover:text-[#7F1D1D] focus:outline-none"
+            />
+          </li>
+        ))}
+      </ul>
+      {hiddenCount > 0 && (
+        <button
+          type="button"
+          onClick={() => setShowAllBullets((prev) => !prev)}
+          className="mt-2 text-xs font-medium text-[#B91C1C] underline hover:text-[#7F1D1D]"
+        >
+          {showAllBullets ? "Show fewer points" : `Show ${hiddenCount} more ${hiddenCount === 1 ? "point" : "points"}`}
+        </button>
+      )}
+      {effectiveText && (
+        <details className="mt-2.5 text-xs text-[#991B1B]">
+          <summary className="cursor-pointer font-medium hover:underline">
+            Read full verbatim FDA boxed warning
+          </summary>
+          <p className="mt-1.5 max-w-[68ch] border-l-2 border-[#FECACA] pl-3 leading-relaxed">
+            <ExpandableText
+              text={effectiveText}
+              previewChars={1600}
+              buttonClassName="ml-1 inline font-medium text-[#B91C1C] underline hover:text-[#7F1D1D] focus:outline-none"
+            />
           </p>
         </details>
       )}
@@ -255,7 +353,7 @@ export function CoMedicationNotice({ report }: { report: FDADrugSafetyReport }) 
             section
             {m.excerpt ? (
               <>
-                : <q className="italic">{m.excerpt}</q>
+                : <q className="italic"><ExpandableText text={m.excerpt} previewChars={220} /></q>
               </>
             ) : (
               "."
@@ -291,7 +389,7 @@ export function DrugSafetyPanel({ reports }: DrugSafetyPanelProps) {
         </p>
       )}
       {reports.map((report, idx) => {
-        const boxedBullets = extractFdaBullets(report.boxed_warning, 3);
+        const full = report.full_label_sections ?? {};
         const totalFaers = report.faers_top_reactions.reduce((acc, s) => acc + s.report_count, 0);
         const sp = report.special_populations ?? {
           pregnancy: [],
@@ -338,7 +436,7 @@ export function DrugSafetyPanel({ reports }: DrugSafetyPanelProps) {
                 )}
                 {(report.drug_classes ?? []).length > 0 && (
                   <p className="mt-1 text-xs text-[#4B5563]">
-                    FDA Pharmacologic Classes: {(report.drug_classes ?? []).slice(0, 3).join(" · ")}
+                    FDA Pharmacologic Classes: {(report.drug_classes ?? []).join(" · ")}
                   </p>
                 )}
               </div>
@@ -381,28 +479,10 @@ export function DrugSafetyPanel({ reports }: DrugSafetyPanelProps) {
             <CoMedicationNotice report={report} />
 
             {/* FDA Boxed Warning Callout */}
-            {boxedBullets.length > 0 && (
-              <div className="mt-4 rounded-md border border-[#FECACA] bg-[#FEF2F2] p-4">
-                <div className="text-xs font-semibold uppercase tracking-wide text-[#B91C1C]">
-                  FDA Boxed Warning — Key Points
-                </div>
-                <ul className="mt-2 max-w-[68ch] list-disc space-y-1.5 pl-4 text-sm leading-relaxed text-[#991B1B]">
-                  {boxedBullets.map((point, i) => (
-                    <li key={`bw-${i}`}>{point}</li>
-                  ))}
-                </ul>
-                {report.boxed_warning && (
-                  <details className="mt-2.5 text-xs text-[#991B1B]">
-                    <summary className="cursor-pointer font-medium hover:underline">
-                      Read full verbatim FDA boxed warning
-                    </summary>
-                    <p className="mt-1.5 max-w-[68ch] border-l-2 border-[#FECACA] pl-3 leading-relaxed">
-                      {report.boxed_warning}
-                    </p>
-                  </details>
-                )}
-              </div>
-            )}
+            <BoxedWarningCallout
+              summaryText={report.boxed_warning}
+              fullRawText={full.boxed_warning}
+            />
 
             {/* Responsive 2-Column Breakdown */}
             <div className="mt-5 grid gap-5 lg:grid-cols-2">
@@ -410,21 +490,25 @@ export function DrugSafetyPanel({ reports }: DrugSafetyPanelProps) {
                 <BulletGroup
                   title="Warnings & Precautions"
                   rawText={report.warnings[0]}
+                  fullRawText={full.warnings}
                   maxBullets={3}
                 />
                 <BulletGroup
                   title="Known Adverse Reactions (FDA Label)"
                   rawText={report.adverse_reactions_summary}
+                  fullRawText={full.adverse_reactions}
                   maxBullets={3}
                 />
                 <BulletGroup
                   title="Drug Interactions"
                   rawText={report.drug_interactions_summary}
+                  fullRawText={full.drug_interactions}
                   maxBullets={2}
                 />
                 <BulletGroup
                   title="Contraindications"
                   rawText={report.contraindications_summary}
+                  fullRawText={full.contraindications}
                   maxBullets={2}
                 />
                 {report.notes && <p className="text-xs text-[#B45309]">{report.notes}</p>}
@@ -494,10 +578,10 @@ export function DrugSafetyPanel({ reports }: DrugSafetyPanelProps) {
               </h3>
               {hasSpecialPopulations ? (
                 <div className="grid items-start gap-3 md:grid-cols-2">
-                  <PopulationCard label="Pregnancy" items={sp.pregnancy} />
-                  <PopulationCard label="Lactation" items={sp.lactation} />
-                  <PopulationCard label="Pediatric Use" items={sp.pediatric} />
-                  <PopulationCard label="Geriatric Use" items={sp.geriatric} />
+                  <PopulationCard label="Pregnancy" items={sp.pregnancy} fullText={full.pregnancy} />
+                  <PopulationCard label="Lactation" items={sp.lactation} fullText={full.lactation} />
+                  <PopulationCard label="Pediatric Use" items={sp.pediatric} fullText={full.pediatric} />
+                  <PopulationCard label="Geriatric Use" items={sp.geriatric} fullText={full.geriatric} />
                 </div>
               ) : (
                 <p className="rounded-md border border-[#E5E7EB] bg-[#F8F9FA] px-3.5 py-2.5 text-xs text-[#4B5563]">

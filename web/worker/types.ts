@@ -74,6 +74,7 @@ export interface FDADrugSafetyReport {
   adverse_reactions_summary: string | null;
   drug_interactions_summary: string | null;
   contraindications_summary: string | null;
+  full_label_sections?: Record<string, string>;
   special_populations?: SpecialPopulations;
   faers_top_reactions: AdverseReactionSignal[];
   symptom_label_matches: string[];
