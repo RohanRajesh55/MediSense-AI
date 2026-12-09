@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { FDADrugSafetyReport } from "../types";
-import { extractAllFdaSentences } from "../utils/formatFda";
+import { extractAllFdaSentences, formatFdaParagraphs } from "../utils/formatFda";
 import { ExpandableText } from "./ExpandableText";
 
 interface DrugSafetyPanelProps {
@@ -8,6 +8,60 @@ interface DrugSafetyPanelProps {
 }
 
 const OVERFLOW_NOTICE_RE = /^\+\d+\s+more\s+items?\s+on\s+the\s+full\s+FDA\s+label\.$/;
+
+function OfficialLabelReader({
+  text,
+  summaryLabel = "Read official FDA label text",
+  tone = "neutral",
+}: {
+  text: string;
+  summaryLabel?: string;
+  tone?: "neutral" | "danger";
+}) {
+  const [showAllParas, setShowAllParas] = useState(false);
+  const paragraphs = formatFdaParagraphs(text, 380);
+  if (paragraphs.length === 0) return null;
+
+  const initialCount = 3;
+  const visible = showAllParas ? paragraphs : paragraphs.slice(0, initialCount);
+  const hiddenCount = paragraphs.length - initialCount;
+  const linkClass =
+    tone === "danger"
+      ? "text-xs font-semibold text-[#B91C1C] underline hover:text-[#7F1D1D]"
+      : "text-xs font-semibold text-[#0F766E] hover:underline";
+
+  return (
+    <details className={`mt-3 text-xs ${tone === "danger" ? "text-[#991B1B]" : "text-[#4B5563]"}`}>
+      <summary
+        className={`cursor-pointer font-semibold ${
+          tone === "danger" ? "text-[#B91C1C]" : "text-[#0F766E]"
+        } hover:underline`}
+      >
+        {summaryLabel}
+      </summary>
+      <div
+        className={`mt-2.5 max-w-[68ch] space-y-3 rounded-md border bg-[#FFFFFF] p-4 text-[14px] leading-[1.7] text-[#1F2937] ${
+          tone === "danger" ? "border-[#FECACA]" : "border-[#E5E7EB]"
+        }`}
+      >
+        {visible.map((para, idx) => (
+          <p key={`p-${idx}`}>{para}</p>
+        ))}
+        {hiddenCount > 0 && (
+          <button
+            type="button"
+            onClick={() => setShowAllParas((prev) => !prev)}
+            className={linkClass}
+          >
+            {showAllParas
+              ? "Show fewer paragraphs"
+              : `Read remaining ${hiddenCount} ${hiddenCount === 1 ? "paragraph" : "paragraphs"}`}
+          </button>
+        )}
+      </div>
+    </details>
+  );
+}
 
 export function PopulationCard({
   label,
@@ -25,12 +79,12 @@ export function PopulationCard({
   const count = bulletItems.length > 0 ? bulletItems.length : items.length;
 
   return (
-    <details className="rounded-md border border-[#E5E7EB] bg-[#F8F9FA] p-3.5">
-      <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wide text-[#374151] hover:text-[#0F766E]">
+    <details className="rounded-md border border-[#E5E7EB] bg-[#F8F9FA] p-4">
+      <summary className="cursor-pointer text-xs font-bold uppercase tracking-wider text-[#1F2937] hover:text-[#0F766E]">
         {label} ({count})
       </summary>
       {bulletItems.length > 0 && (
-        <ul className="mt-2 max-w-[68ch] list-disc space-y-1.5 pl-4 text-sm leading-relaxed text-[#1F2937]">
+        <ul className="mt-2.5 max-w-[68ch] list-disc space-y-2.5 pl-4 text-[14.5px] leading-[1.65] text-[#1F2937]">
           {bulletItems.map((item, i) => (
             <li key={`${label}-${i}`}>
               <ExpandableText text={item} previewChars={200} />
@@ -39,20 +93,11 @@ export function PopulationCard({
         </ul>
       )}
       {overflowNotices.map((notice, i) => (
-        <p key={`${label}-overflow-${i}`} className="mt-2 text-xs text-[#4B5563]">
+        <p key={`${label}-overflow-${i}`} className="mt-2.5 text-xs text-[#4B5563]">
           {notice}
         </p>
       ))}
-      {fullText && (
-        <details className="mt-2.5 text-xs text-[#4B5563]">
-          <summary className="cursor-pointer font-medium text-[#0F766E] hover:underline">
-            Read official FDA label text
-          </summary>
-          <p className="mt-1.5 max-w-[68ch] border-l-2 border-[#D1D5DB] pl-3 leading-relaxed text-[#4B5563]">
-            <ExpandableText text={fullText} previewChars={1600} moreLabel="Read more" />
-          </p>
-        </details>
-      )}
+      {fullText && <OfficialLabelReader text={fullText} />}
     </details>
   );
 }
@@ -77,9 +122,9 @@ function BulletGroup({
   const hiddenCount = allBullets.length - maxBullets;
 
   return (
-    <div className="rounded-md border border-[#E5E7EB] bg-[#F8F9FA] p-3.5">
-      <h4 className="text-xs font-semibold uppercase tracking-wide text-[#374151]">{title}</h4>
-      <ul className="mt-2 max-w-[68ch] list-disc space-y-1.5 pl-4 text-sm leading-relaxed text-[#1F2937]">
+    <div className="rounded-md border border-[#E5E7EB] bg-[#F8F9FA] p-4 sm:p-5">
+      <h4 className="text-xs font-bold uppercase tracking-wider text-[#1F2937]">{title}</h4>
+      <ul className="mt-3 max-w-[68ch] list-disc space-y-2.5 pl-5 text-[15px] leading-[1.65] text-[#1F2937]">
         {visibleBullets.map((line, i) => (
           <li key={`${title}-${i}`}>
             <ExpandableText text={line} previewChars={180} />
@@ -90,21 +135,12 @@ function BulletGroup({
         <button
           type="button"
           onClick={() => setShowAllBullets((prev) => !prev)}
-          className="mt-2 text-xs font-medium text-[#0F766E] hover:underline"
+          className="mt-3 text-xs font-semibold text-[#0F766E] hover:underline"
         >
           {showAllBullets ? "Show fewer points" : `Show ${hiddenCount} more ${hiddenCount === 1 ? "point" : "points"}`}
         </button>
       )}
-      {effectiveText && (
-        <details className="mt-2.5 text-xs text-[#4B5563]">
-          <summary className="cursor-pointer font-medium text-[#0F766E] hover:underline">
-            Read official FDA label text
-          </summary>
-          <p className="mt-1.5 max-w-[68ch] border-l-2 border-[#D1D5DB] pl-3 leading-relaxed text-[#4B5563]">
-            <ExpandableText text={effectiveText} previewChars={1600} moreLabel="Read more" />
-          </p>
-        </details>
-      )}
+      {effectiveText && <OfficialLabelReader text={effectiveText} />}
     </div>
   );
 }
@@ -125,17 +161,17 @@ function BoxedWarningCallout({
   const hiddenCount = allBullets.length - 3;
 
   return (
-    <div className="mt-4 rounded-md border border-[#FECACA] bg-[#FEF2F2] p-4">
-      <div className="text-xs font-semibold uppercase tracking-wide text-[#B91C1C]">
+    <div className="mt-4 rounded-md border border-[#FECACA] bg-[#FEF2F2] p-4 sm:p-5">
+      <div className="text-xs font-bold uppercase tracking-wider text-[#B91C1C]">
         FDA Boxed Warning — Key Points
       </div>
-      <ul className="mt-2 max-w-[68ch] list-disc space-y-1.5 pl-4 text-sm leading-relaxed text-[#991B1B]">
+      <ul className="mt-3 max-w-[68ch] list-disc space-y-2.5 pl-5 text-[15px] leading-[1.65] text-[#7F1D1D]">
         {visibleBullets.map((point, i) => (
           <li key={`bw-${i}`}>
             <ExpandableText
               text={point}
               previewChars={180}
-              buttonClassName="ml-1 inline font-medium text-[#B91C1C] underline hover:text-[#7F1D1D] focus:outline-none"
+              buttonClassName="ml-1.5 inline font-semibold text-[#B91C1C] underline hover:text-[#7F1D1D] focus:outline-none"
             />
           </li>
         ))}
@@ -144,24 +180,17 @@ function BoxedWarningCallout({
         <button
           type="button"
           onClick={() => setShowAllBullets((prev) => !prev)}
-          className="mt-2 text-xs font-medium text-[#B91C1C] underline hover:text-[#7F1D1D]"
+          className="mt-3 text-xs font-semibold text-[#B91C1C] underline hover:text-[#7F1D1D]"
         >
           {showAllBullets ? "Show fewer points" : `Show ${hiddenCount} more ${hiddenCount === 1 ? "point" : "points"}`}
         </button>
       )}
       {effectiveText && (
-        <details className="mt-2.5 text-xs text-[#991B1B]">
-          <summary className="cursor-pointer font-medium hover:underline">
-            Read full verbatim FDA boxed warning
-          </summary>
-          <p className="mt-1.5 max-w-[68ch] border-l-2 border-[#FECACA] pl-3 leading-relaxed">
-            <ExpandableText
-              text={effectiveText}
-              previewChars={1600}
-              buttonClassName="ml-1 inline font-medium text-[#B91C1C] underline hover:text-[#7F1D1D] focus:outline-none"
-            />
-          </p>
-        </details>
+        <OfficialLabelReader
+          text={effectiveText}
+          summaryLabel="Read full verbatim FDA boxed warning"
+          tone="danger"
+        />
       )}
     </div>
   );
@@ -179,26 +208,26 @@ function FaersForestPlot({ signals }: { signals: FDADrugSafetyReport["faers_top_
   );
   if (plotted.length === 0) return null;
 
-  // Log10 scale mapped to x in [12, 188], with dashed null-effect line at ROR = 1.0.
+  // Log10 scale mapped cleanly alongside left reaction labels (plot track in [86, 212]).
   const allVals = plotted.flatMap((s) => [s.ror_ci_low as number, s.ror_ci_high as number, 1, 2]);
   const minLog = Math.min(-0.6, ...allVals.map((v) => Math.log10(v)));
   const maxLog = Math.max(0.8, ...allVals.map((v) => Math.log10(v)));
   const span = Math.max(0.5, maxLog - minLog);
-  const toX = (val: number) => 12 + ((Math.log10(Math.max(0.05, val)) - minLog) / span) * 176;
+  const toX = (val: number) => 88 + ((Math.log10(Math.max(0.05, val)) - minLog) / span) * 124;
   const nullX = toX(1);
   const rowH = 18;
   const height = plotted.length * rowH + 18;
 
   return (
-    <div className="mt-3 rounded border border-[#E5E7EB] bg-[#F8F9FA] p-3">
-      <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#4B5563]">
-        <span className="font-semibold uppercase tracking-wide text-[#374151]">
+    <div className="mt-4 rounded border border-[#E5E7EB] bg-[#F8F9FA] p-3.5">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[#4B5563]">
+        <span className="font-bold uppercase tracking-wider text-[#1F2937]">
           Disproportionality Forest Plot (ROR &amp; 95% CI)
         </span>
-        <span className="font-mono-id">Evans criteria (PRR≥2, χ²≥4, ROR₀₂₅&gt;1)</span>
+        <span className="text-[11px] text-[#6B7280]">Evans: PRR≥2, χ²≥4, ROR₀₂₅&gt;1</span>
       </div>
       <svg
-        viewBox={`0 0 200 ${height}`}
+        viewBox={`0 0 220 ${height}`}
         className="block w-full"
         role="img"
         aria-label="Reporting Odds Ratio 95% confidence interval forest plot"
@@ -212,8 +241,8 @@ function FaersForestPlot({ signals }: { signals: FDADrugSafetyReport["faers_top_
           strokeWidth="1"
           strokeDasharray="2 2"
         />
-        <text x={nullX} y={height - 3} fontSize="6" fill="#6B7280" textAnchor="middle">
-          ROR=1
+        <text x={nullX} y={height - 3} fontSize="5.8" fill="#6B7280" textAnchor="middle">
+          ROR = 1
         </text>
         {plotted.map((sig, i) => {
           const y = 11 + i * rowH;
@@ -221,8 +250,12 @@ function FaersForestPlot({ signals }: { signals: FDADrugSafetyReport["faers_top_
           const xHigh = toX(sig.ror_ci_high as number);
           const xMid = toX(sig.ror as number);
           const color = sig.is_disproportionality_signal ? "#B91C1C" : "#0F766E";
+          const shortLabel = sig.term.length > 21 ? `${sig.term.slice(0, 19)}…` : sig.term;
           return (
             <g key={sig.term}>
+              <text x="0" y={y + 2} fontSize="5.5" fill="#374151" fontWeight="500">
+                {shortLabel}
+              </text>
               <line x1={xLow} y1={y} x2={xHigh} y2={y} stroke={color} strokeWidth="1.5" />
               <line x1={xLow} y1={y - 3} x2={xLow} y2={y + 3} stroke={color} strokeWidth="1.2" />
               <line x1={xHigh} y1={y - 3} x2={xHigh} y2={y + 3} stroke={color} strokeWidth="1.2" />
@@ -249,19 +282,19 @@ function FaersChart({ report }: { report: FDADrugSafetyReport }) {
   const totalTop = signals.reduce((sum, s) => sum + s.report_count, 0);
 
   return (
-    <div className="rounded-md border border-[#E5E7EB] bg-[#FFFFFF] p-4">
-      <div className="mb-3">
-        <h4 className="text-xs font-semibold uppercase tracking-wide text-[#374151]">
+    <div className="rounded-md border border-[#E5E7EB] bg-[#FFFFFF] p-4 sm:p-5">
+      <div className="mb-3.5">
+        <h4 className="text-xs font-bold uppercase tracking-wider text-[#1F2937]">
           Most Frequently Reported Side Effects (FDA FAERS)
         </h4>
-        <p className="mt-0.5 text-xs text-[#6B7280]">
+        <p className="mt-1 text-xs text-[#4B5563]">
           Top {signals.length} reaction terms across {totalTop.toLocaleString()} voluntary reports
         </p>
       </div>
 
       {/* Responsive fluid bar rows (zero text clipping on 375px mobile, strict CSP compliant) */}
       <div
-        className="space-y-3"
+        className="space-y-3.5"
         role="img"
         aria-label={`Bar chart of top reported reactions for ${report.query}`}
       >
@@ -269,27 +302,18 @@ function FaersChart({ report }: { report: FDADrugSafetyReport }) {
           const barWidth = Math.max(6, Math.round((sig.report_count / maxCount) * 200));
           const sharePct = Math.round((sig.report_count / Math.max(1, totalTop)) * 100);
           return (
-            <div key={sig.term} className="space-y-1">
-              <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
+            <div key={sig.term} className="space-y-1.5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 text-[13px]">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-medium text-[#1F2937]">{sig.term}</span>
+                  <span className="font-semibold text-[#111827]">{sig.term}</span>
                   {sig.is_disproportionality_signal && (
                     <span className="rounded border border-[#FECACA] bg-[#FEF2F2] px-1.5 py-0.5 text-[10px] font-semibold text-[#B91C1C]">
                       Signal
                     </span>
                   )}
                 </div>
-                <span className="font-mono-id tabular-nums text-[#4B5563]">
+                <span className="font-semibold tabular-nums text-[#374151]">
                   {sig.report_count.toLocaleString()} ({sharePct}%)
-                  {typeof sig.ror === "number" &&
-                    typeof sig.ror_ci_low === "number" &&
-                    typeof sig.ror_ci_high === "number" && (
-                      <span className="ml-1.5 text-[11px] text-[#6B7280]">
-                        · ROR {sig.ror.toFixed(2)} [{sig.ror_ci_low.toFixed(2)}–
-                        {sig.ror_ci_high.toFixed(2)}]
-                        {typeof sig.prr === "number" ? ` · PRR ${sig.prr.toFixed(2)}` : ""}
-                      </span>
-                    )}
                 </span>
               </div>
               <svg
@@ -307,6 +331,15 @@ function FaersChart({ report }: { report: FDADrugSafetyReport }) {
                   fill={sig.is_disproportionality_signal ? "#B91C1C" : "#0F766E"}
                 />
               </svg>
+              {typeof sig.ror === "number" &&
+                typeof sig.ror_ci_low === "number" &&
+                typeof sig.ror_ci_high === "number" && (
+                  <p className="text-[11.5px] text-[#4B5563] tabular-nums">
+                    ROR {sig.ror.toFixed(2)} (95% CI {sig.ror_ci_low.toFixed(2)}–
+                    {sig.ror_ci_high.toFixed(2)})
+                    {typeof sig.prr === "number" ? ` · PRR ${sig.prr.toFixed(2)}` : ""}
+                  </p>
+                )}
             </div>
           );
         })}
@@ -314,7 +347,7 @@ function FaersChart({ report }: { report: FDADrugSafetyReport }) {
 
       <FaersForestPlot signals={signals} />
 
-      <p className="mt-3 rounded border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs leading-relaxed text-[#B45309]">
+      <p className="mt-4 rounded border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 text-xs leading-[1.6] text-[#92400E]">
         <span className="font-semibold">How to read this chart: </span>
         {report.faers_caveat}
       </p>
@@ -484,9 +517,9 @@ export function DrugSafetyPanel({ reports }: DrugSafetyPanelProps) {
               fullRawText={full.boxed_warning}
             />
 
-            {/* Responsive 2-Column Breakdown */}
-            <div className="mt-5 grid gap-5 lg:grid-cols-2">
-              <div className="space-y-3">
+            {/* Responsive 2-Column Breakdown (wider reading measure for prose) */}
+            <div className="mt-5 grid gap-6 lg:grid-cols-12">
+              <div className="space-y-4 lg:col-span-7">
                 <BulletGroup
                   title="Warnings & Precautions"
                   rawText={report.warnings[0]}
@@ -514,7 +547,7 @@ export function DrugSafetyPanel({ reports }: DrugSafetyPanelProps) {
                 {report.notes && <p className="text-xs text-[#B45309]">{report.notes}</p>}
               </div>
 
-              <div className="space-y-3">
+              <div className="space-y-4 lg:col-span-5">
                 <FaersChart report={report} />
                 {(report.pgx_guidance ?? []).length > 0 && (
                   <div className="rounded-md border border-[#E5E7EB] bg-[#F8F9FA] p-3.5 text-xs">

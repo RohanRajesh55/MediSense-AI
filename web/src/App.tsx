@@ -945,10 +945,11 @@ export function App() {
                                     </div>
                                   )}
                                   {trial.eligibility_excerpt && (
-                                    <p className="mt-1 leading-relaxed text-[#4B5563]">
+                                    <p className="mt-2 text-[13.5px] leading-[1.65] text-[#374151]">
                                       <ExpandableText
                                         text={trial.eligibility_excerpt}
                                         previewChars={240}
+                                        preserveLineBreaks
                                       />
                                     </p>
                                   )}
@@ -1010,10 +1011,11 @@ export function App() {
                                           </div>
                                         )}
                                         {trial.eligibility_excerpt && (
-                                          <p className="mt-1 max-w-[65ch] text-xs leading-relaxed text-[#4B5563]">
+                                          <p className="mt-1.5 max-w-[65ch] text-[13.5px] leading-[1.65] text-[#374151]">
                                             <ExpandableText
                                               text={trial.eligibility_excerpt}
                                               previewChars={240}
+                                              preserveLineBreaks
                                             />
                                           </p>
                                         )}
@@ -1144,8 +1146,12 @@ export function App() {
                                       </p>
                                     )}
                                     {article.abstract && (
-                                      <p className="max-w-[68ch] leading-relaxed text-[#374151]">
-                                        <ExpandableText text={article.abstract} previewChars={320} />
+                                      <p className="max-w-[68ch] text-[14px] leading-[1.7] text-[#1F2937]">
+                                        <ExpandableText
+                                          text={article.abstract}
+                                          previewChars={320}
+                                          preserveLineBreaks
+                                        />
                                       </p>
                                     )}
                                   </div>
@@ -1163,11 +1169,11 @@ export function App() {
                 </section>
 
                 {/* Appointment Preparation Questions */}
-                <section className="rounded-lg border border-[#E5E7EB] bg-[#FFFFFF] p-5">
-                  <h2 className="text-sm font-semibold text-[#111827]">
+                <section className="rounded-lg border border-[#E5E7EB] bg-[#FFFFFF] p-5 sm:p-6">
+                  <h2 className="text-sm font-bold text-[#111827]">
                     Questions to Discuss with Your Clinician or Pharmacist
                   </h2>
-                  <ul className="mt-2.5 max-w-[68ch] list-disc space-y-1.5 pl-5 text-sm text-[#374151]">
+                  <ul className="mt-3 max-w-[68ch] list-disc space-y-2.5 pl-5 text-[15px] leading-[1.65] text-[#1F2937]">
                     {brief.clinician_questions.map((q) => (
                       <li key={q}>{q}</li>
                     ))}

@@ -1005,6 +1005,16 @@ function excerpt(values?: string[], maxChars = 650): string | null {
   return `${joined.slice(0, idx > 0 ? idx : maxChars)}...`;
 }
 
+function structuredExcerpt(text: string | undefined | null, maxChars = 3000): string | null {
+  if (!text) return null;
+  const lines = text.split(/\r?\n/).map((line) => line.replace(/[ \t]+/g, " ").trim());
+  const cleaned = lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  if (!cleaned) return null;
+  if (cleaned.length <= maxChars) return cleaned;
+  const idx = cleaned.lastIndexOf(" ", maxChars);
+  return `${cleaned.slice(0, idx > 0 ? idx : maxChars)}…`;
+}
+
 export async function lookupDrugSafety(
   db: D1Database,
   drug: NormalizedDrug,
@@ -1448,10 +1458,7 @@ export async function searchClinicalTrials(
       max_age: elig?.maximumAge ?? null,
       healthy_volunteers:
         elig?.healthyVolunteers !== undefined ? Boolean(elig.healthyVolunteers) : null,
-      eligibility_excerpt: excerpt(
-        elig?.eligibilityCriteria ? [elig.eligibilityCriteria] : undefined,
-        3000,
-      ),
+      eligibility_excerpt: structuredExcerpt(elig?.eligibilityCriteria, 3000),
       locations: locs,
       url: `https://clinicaltrials.gov/study/${nctId}`,
     });

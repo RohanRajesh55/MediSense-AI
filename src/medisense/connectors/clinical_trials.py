@@ -14,10 +14,14 @@ FALLBACK_STATUSES = "ACTIVE_NOT_RECRUITING,COMPLETED"
 def _clip(text: str | None, max_chars: int = 3000) -> str | None:
     if not text:
         return None
-    cleaned = re.sub(r"\s+", " ", text).strip()
+    # Collapse spaces inside lines while keeping section/paragraph breaks readable.
+    lines = [re.sub(r"[ \t]+", " ", line).strip() for line in text.splitlines()]
+    cleaned = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    if not cleaned:
+        return None
     if len(cleaned) <= max_chars:
         return cleaned
-    return cleaned[:max_chars].rsplit(" ", 1)[0] + "..."
+    return cleaned[:max_chars].rsplit(" ", 1)[0] + "…"
 
 
 class ClinicalTrialsConnector:
