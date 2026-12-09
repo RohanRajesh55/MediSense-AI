@@ -44,6 +44,7 @@ _ASSERTION_BREAK = re.compile(
     r"\b(?:has|have|had|with|reports|reporting|experiencing|developed|presents\s+with)\b",
     re.IGNORECASE,
 )
+_SENTENCE_SPLIT = re.compile(r"[.;!?\n]")
 _CLAUSE_SPLIT = re.compile(
     r"[.;,\n]|\bbut\b|\bhowever\b|\bexcept\b|\bthough\b|\balthough\b|\bwhile\b",
     re.IGNORECASE,
@@ -148,6 +149,48 @@ RED_FLAG_RULES: list[dict[str, Any]] = [
             "pill",
             "started",
         ),
+        "mask": ("fever blisters", "fever blister", "cold sores", "cold sore"),
+        "weak": ("blisters",),
+        "exclude": (
+            "heel",
+            "heels",
+            "foot",
+            "feet",
+            "toe",
+            "toes",
+            "shoe",
+            "shoes",
+            "boots",
+            "sneakers",
+            "running",
+            "jogging",
+            "hiking",
+            "walking",
+            "rowing",
+            "friction",
+            "rubbing",
+            "sunburn",
+            "sunburned",
+            "sunburnt",
+            "burn",
+            "burns",
+            "burned",
+            "burnt",
+            "scald",
+            "scalded",
+        ),
+        "override": (
+            "mouth sores",
+            "mouth ulcers",
+            "mucosal",
+            "peeling",
+            "widespread",
+            "all over",
+            "generalized",
+            "spreading",
+            "painful rash",
+            "eye pain",
+        ),
         "action": (
             "Seek immediate emergency care and bring a list of all "
             "recently started medications."
@@ -180,6 +223,25 @@ RED_FLAG_RULES: list[dict[str, Any]] = [
             "rigors",
             "stiff neck",
             "difficulty breathing",
+        ),
+        "mask": (
+            "hay fever",
+            "cabin fever",
+            "fever blisters",
+            "fever blister",
+            "confusion about",
+            "confusion over",
+            "confusion regarding",
+            "confusion with",
+        ),
+        "weak": ("fainting",),
+        "exclude": (
+            "years ago",
+            "as a child",
+            "as a kid",
+            "when i was",
+            "history of",
+            "last year",
         ),
         "action": "Seek immediate emergency medical care.",
     },
@@ -268,6 +330,21 @@ def _term_unnegated(text: str, term: str) -> bool:
     return False
 
 
+def _word_re(term: str) -> re.Pattern[str]:
+    return re.compile(rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9])", re.IGNORECASE)
+
+
+def _rule_term(rule: dict[str, Any], text: str, term: str, overridden: bool) -> bool:
+    if overridden or term not in rule.get("weak", ()):
+        return _term_unnegated(text, term)
+    for sentence in _SENTENCE_SPLIT.split(text):
+        if any(_word_re(ex).search(sentence) for ex in rule.get("exclude", ())):
+            continue
+        if _term_unnegated(sentence, term):
+            return True
+    return False
+
+
 def run_red_flags(symptoms: list[str], context_text: str = "") -> dict[str, Any]:
     parts = [_norm(s) for s in symptoms if s.strip()]
     if context_text.strip():
@@ -276,11 +353,15 @@ def run_red_flags(symptoms: list[str], context_text: str = "") -> dict[str, Any]
 
     matches: list[dict[str, Any]] = []
     for rule in RED_FLAG_RULES:
-        hits = [t for t in rule["primary"] if _term_unnegated(combined, t)]
+        text = combined
+        for phrase in rule.get("mask", ()):
+            text = _word_re(phrase).sub(" ", text)
+        overridden = any(_term_unnegated(text, t) for t in rule.get("override", ()))
+        hits = [t for t in rule["primary"] if _rule_term(rule, text, t, overridden)]
         if not hits:
             continue
         if rule["co"]:
-            co_hits = [t for t in rule["co"] if _term_unnegated(combined, t)]
+            co_hits = [t for t in rule["co"] if _rule_term(rule, text, t, overridden)]
             if not co_hits:
                 continue
             matched_terms = sorted(set(hits + co_hits))

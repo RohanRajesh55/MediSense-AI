@@ -22,7 +22,7 @@ jobs:
         run: ruff check src tests evals scripts skills
       - name: Run unit and integration tests
         run: pytest -v
-      - name: Run 31-vignette offline regression and safety suite
+      - name: Run offline vignette regression and safety suite
         run: python evals/run_evals.py
       - name: Validate SKILL.md bundle and test extracted ZIP standalone
         run: |
