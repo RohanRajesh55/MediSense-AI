@@ -268,3 +268,111 @@ def test_lite_paces_ncbi_and_sends_api_key_without_caching_it(monkeypatch) -> No
     assert cache.keys and all("SECRET" not in k for k in cache.keys)
     # The second E-utilities call is spaced at the 10 req/s keyed rate.
     assert len(sleeps) == 1 and 0 < sleeps[0] <= lite.NCBI_INTERVAL_WITH_KEY
+
+
+def _lite_multi_med_fake(seen: list[tuple[str, dict]]):
+    rx = {"metformin": "6809", "semaglutide": "1991302", "vicodin": "214181"}
+    names = {"6809": "metformin", "1991302": "semaglutide", "214181": "Vicodin"}
+
+    def fake(url, params=None, cache=None):
+        params = dict(params or {})
+        seen.append((url, params))
+        if url.endswith("/rxcui.json"):
+            rid = rx.get(str(params.get("name", "")).lower())
+            return {"idGroup": {"rxnormId": [rid] if rid else []}}
+        if url.endswith("/approximateTerm.json"):
+            return {
+                "approximateGroup": {
+                    "candidate": {
+                        "banana bread": [{"rxcui": "891830", "name": "Banana"}],
+                        "metformn": [{"rxcui": "6809", "name": "metformin"}],
+                    }.get(str(params.get("term", "")).lower(), [])
+                }
+            }
+        if url.endswith("/properties.json"):
+            cid = url.split("/")[-2]
+            return {"properties": {"name": names[cid], "tty": "BN" if cid == "214181" else "IN"}}
+        if url.endswith("/related.json"):
+            cps = [{"name": "acetaminophen"}, {"name": "hydrocodone"}]
+            return {"relatedGroup": {"conceptGroup": [{"conceptProperties": cps}]}}
+        if url.endswith("/api/v2/studies"):
+            intr = params.get("query.intr")
+            status = params.get("filter.overallStatus")
+            if intr == "semaglutide" and status == "RECRUITING":
+                return {"studies": []}
+            nct = {"metformin": "NCT00000001", "semaglutide": "NCT00000002"}.get(intr)
+            if not nct:
+                return {"studies": []}
+            st = "RECRUITING" if status == "RECRUITING" else "COMPLETED"
+            return {
+                "studies": [
+                    {
+                        "protocolSection": {
+                            "identificationModule": {"nctId": nct, "briefTitle": intr},
+                            "statusModule": {"overallStatus": st},
+                        }
+                    }
+                ]
+            }
+        if url.endswith("/esearch.fcgi"):
+            pmid = "30000001" if "metformin" in params.get("term", "") else "30000002"
+            return {"esearchresult": {"idlist": [pmid]}}
+        if url.endswith("/esummary.fcgi"):
+            ids = params.get("id", "").split(",")
+            return {"result": {i: {"title": f"Article {i}", "source": "J"} for i in ids}}
+        return None
+
+    return fake
+
+
+def _run_lite_brief(monkeypatch, capsys, lite, *argv: str) -> dict:
+    class _NoCache:
+        pass
+
+    monkeypatch.setattr(lite, "LiteCache", _NoCache)
+    monkeypatch.setattr(sys, "argv", ["medisense_lite.py", "brief", *argv])
+    assert lite.main() == 0
+    return json.loads(capsys.readouterr().out)
+
+
+def test_lite_brief_queries_every_medication_with_status_fallback(monkeypatch, capsys) -> None:
+    lite = _load_lite()
+    seen: list[tuple[str, dict]] = []
+    monkeypatch.setattr(lite, "_http_get_json", _lite_multi_med_fake(seen))
+    out = _run_lite_brief(
+        monkeypatch,
+        capsys,
+        lite,
+        "--medications",
+        "metformin, semaglutide",
+        "--condition",
+        "type 2 diabetes",
+    )
+    trials = {t["nct_id"]: t["status"] for t in out["clinical_trials"]}
+    assert trials == {"NCT00000001": "RECRUITING", "NCT00000002": "COMPLETED"}
+    assert {a["pmid"] for a in out["pubmed_articles"]} == {"30000001", "30000002"}
+    assert {"NCT00000002", "PMID:30000002"} <= set(out["verified_citation_registry"])
+
+
+def test_lite_combination_ingredients_and_weak_fuzzy_matches(monkeypatch, capsys) -> None:
+    lite = _load_lite()
+    seen: list[tuple[str, dict]] = []
+    monkeypatch.setattr(lite, "_http_get_json", _lite_multi_med_fake(seen))
+    out = _run_lite_brief(
+        monkeypatch, capsys, lite, "--medications", "Vicodin, banana bread, metformn"
+    )
+    norms = [d["normalized"] for d in out["drug_safety"]]
+    assert norms[0]["ingredient"] == "acetaminophen, hydrocodone"
+    assert norms[1]["rxcui"] is None
+    assert norms[2]["rxcui"] == "6809"
+    label_searches = [p["search"] for u, p in seen if u.endswith("/drug/label.json")]
+    assert (
+        'openfda.generic_name:"acetaminophen" AND openfda.generic_name:"hydrocodone"'
+        in label_searches
+    )
+    faers = [p["search"] for u, p in seen if u.endswith("/drug/event.json")]
+    assert (
+        'patient.drug.medicinalproduct:"acetaminophen" AND '
+        'patient.drug.medicinalproduct:"hydrocodone"'
+    ) in faers
+    assert lite.split_ingredients("a / b, a") == ["a", "b"]

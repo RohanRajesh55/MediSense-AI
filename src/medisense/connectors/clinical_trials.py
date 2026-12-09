@@ -6,6 +6,9 @@ from medisense.connectors.base import CachedAPIClient
 from medisense.schemas import ClinicalTrialSummary, ToolTraceEntry
 
 CTGOV_BASE = "https://clinicaltrials.gov/api/v2/studies"
+# Used when a recruiting-only search returns nothing, so established generics are not a
+# dead end (many have no currently recruiting studies).
+FALLBACK_STATUSES = "ACTIVE_NOT_RECRUITING,COMPLETED"
 
 
 def _clip(text: str | None, max_chars: int = 380) -> str | None:
@@ -30,6 +33,7 @@ class ClinicalTrialsConnector:
         *,
         recruiting_only: bool = True,
         limit: int = 5,
+        status_fallback: bool = True,
     ) -> tuple[list[ClinicalTrialSummary], ToolTraceEntry]:
         """Return matching studies with NCT IDs, phases, eligibility, and locations."""
         params: dict[str, str | int] = {"pageSize": max(1, min(limit, 20))}
@@ -56,6 +60,22 @@ class ClinicalTrialsConnector:
             tool_name="clinical_trials",
         )
         studies = (data or {}).get("studies") or []
+        if not studies and recruiting_only and status_fallback and trace.status in {"ok", "empty"}:
+            fb_params = {**params, "filter.overallStatus": FALLBACK_STATUSES}
+            fb_data, fb_trace = await self._client.get_json(
+                "ctgov.studies",
+                CTGOV_BASE,
+                params=fb_params,
+                ttl_seconds=43200,
+                tool_name="clinical_trials",
+            )
+            fb_studies = (fb_data or {}).get("studies") or []
+            if fb_trace.status != "error":
+                data, trace, studies = fb_data, fb_trace, fb_studies
+                trace.detail = (
+                    "No recruiting studies found; showing active (not recruiting) "
+                    "and completed studies."
+                )
         if not studies and trace.status == "ok":
             trace.status = "empty"
 

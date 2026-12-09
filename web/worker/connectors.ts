@@ -54,6 +54,69 @@ function retryDelayMs(resp: Response | null, attempt: number, fallbackMs: number
   return fallbackMs * (attempt + 1);
 }
 
+const INGREDIENT_SPLIT_RE = /\s*(?:,|\/|;|\+)\s*/;
+/**
+ * Minimum normalized edit-distance similarity for accepting an RxNorm approximateTerm
+ * candidate. RxNav scores are unnormalized (e.g. "banana bread" outscores a typo of
+ * "ibuprofen"), so the candidate *name* is compared against what the user typed.
+ */
+export const MIN_APPROX_SIMILARITY = 0.75;
+
+/** Split a multi-ingredient name ("acetaminophen, hydrocodone") into unique parts. */
+export function splitIngredients(name: string | null | undefined): string[] {
+  if (!name) return [];
+  const parts = name
+    .split(INGREDIENT_SPLIT_RE)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  return [...new Set(parts)];
+}
+
+function levenshtein(a: string, b: string): number {
+  if (a.length < b.length) [a, b] = [b, a];
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      cur.push(Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)));
+    }
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+export function nameSimilarity(query: string, candidate: string): number {
+  const q = query.toLowerCase().split(/\s+/).filter(Boolean).join(" ");
+  const c = candidate.toLowerCase().split(/\s+/).filter(Boolean).join(" ");
+  if (!q || !c) return 0;
+  let best = 0;
+  for (const target of [c, c.split(" ").slice(0, q.split(" ").length).join(" ")]) {
+    const longest = Math.max(q.length, target.length);
+    best = Math.max(best, 1 - levenshtein(q, target) / longest);
+  }
+  return best;
+}
+
+/** Round-robin merge so every query contributes, de-duplicated by key. */
+export function interleaveUnique<T>(groups: T[][], key: (item: T) => string, limit: number): T[] {
+  const out: T[] = [];
+  const seen = new Set<string>();
+  const depth = Math.max(0, ...groups.map((g) => g.length));
+  for (let i = 0; i < depth; i++) {
+    for (const g of groups) {
+      if (i >= g.length) continue;
+      const k = key(g[i]);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(g[i]);
+      if (out.length >= limit) return out;
+    }
+  }
+  return out;
+}
+
+const CTGOV_FALLBACK_STATUSES = "ACTIVE_NOT_RECRUITING,COMPLETED";
+
 function normalizeSymptomText(value: string): string {
   return value.replace(/[\s_]+/g, " ").trim().toLowerCase();
 }
@@ -252,7 +315,7 @@ export async function normalizeDrug(
 
   if (!rxcui) {
     const approx = await cachedGetJson<{
-      approximateGroup?: { candidate?: Array<{ rxcui?: string }> };
+      approximateGroup?: { candidate?: Array<{ rxcui?: string; name?: string }> };
     }>(
       db,
       "rxnorm.approx",
@@ -262,7 +325,10 @@ export async function normalizeDrug(
       "rxnorm_approximate",
     );
     traces.push(approx.trace);
-    const cand = approx.data?.approximateGroup?.candidate?.[0]?.rxcui;
+    // Only accept fuzzy hits whose name is close to the input; weak matches stay unmapped.
+    const cand = (approx.data?.approximateGroup?.candidate ?? []).find(
+      (c) => c.rxcui && c.name && nameSimilarity(query, c.name) >= MIN_APPROX_SIMILARITY,
+    )?.rxcui;
     if (cand) {
       rxcui = String(cand);
       matchType = "approximate";
@@ -664,15 +730,19 @@ export async function lookupDrugSafety(
   symptoms: string[],
 ): Promise<{ report: FDADrugSafetyReport; traces: ToolTraceEntry[] }> {
   const traces: ToolTraceEntry[] = [];
-  const targetName = (drug.ingredient_name ?? drug.canonical_name ?? drug.query).split(",")[0].trim();
+  // Combination products keep every active ingredient ("acetaminophen, hydrocodone").
+  const ingredients = splitIngredients(drug.ingredient_name ?? drug.canonical_name ?? drug.query);
+  const lowerIngredients = new Set(ingredients.map((i) => i.toLowerCase()));
 
   const queries: string[] = [];
   if (drug.rxcui) queries.push(`openfda.rxcui:"${drug.rxcui}"`);
-  if (targetName) queries.push(`openfda.generic_name:"${targetName}"`);
-  if (drug.query && drug.query.toLowerCase() !== targetName.toLowerCase()) {
+  if (ingredients.length > 0) {
+    queries.push(ingredients.map((i) => `openfda.generic_name:"${i}"`).join(" AND "));
+  }
+  if (drug.query && !lowerIngredients.has(drug.query.toLowerCase())) {
     queries.push(`openfda.brand_name:"${drug.query}"`);
   }
-  if (targetName) queries.push(`"${targetName}"`);
+  if (ingredients.length > 0) queries.push(ingredients.map((i) => `"${i}"`).join(" AND "));
 
   interface OpenFDALabelRecord {
     openfda?: { brand_name?: string[]; generic_name?: string[]; spl_id?: string[] };
@@ -708,7 +778,8 @@ export async function lookupDrugSafety(
   }
 
   const faersSignals: AdverseReactionSignal[] = [];
-  if (targetName || drug.query) {
+  const faersTargets = ingredients.length > 0 ? ingredients : drug.query ? [drug.query] : [];
+  if (faersTargets.length > 0) {
     const faersResp = await cachedGetJson<{
       results?: Array<{ term?: string; count?: number }>;
     }>(
@@ -716,7 +787,7 @@ export async function lookupDrugSafety(
       "openfda.faers",
       "https://api.fda.gov/drug/event.json",
       {
-        search: `patient.drug.medicinalproduct:"${targetName || drug.query}"`,
+        search: faersTargets.map((t) => `patient.drug.medicinalproduct:"${t}"`).join(" AND "),
         count: "patient.reaction.reactionmeddrapt.exact",
         limit: 8,
       },
@@ -812,6 +883,7 @@ export async function searchClinicalTrials(
   condition: string | null,
   intervention: string | null,
   limit = 4,
+  statusFallback = true,
 ): Promise<{ trials: ClinicalTrialSummary[]; trace: ToolTraceEntry }> {
   if (!condition && !intervention) {
     return {
@@ -841,19 +913,35 @@ export async function searchClinicalTrials(
     };
   }
 
-  const resp = await cachedGetJson<{ studies?: StudyEntry[] }>(
-    db,
-    "ctgov.studies",
-    "https://clinicaltrials.gov/api/v2/studies",
-    {
-      pageSize: limit,
-      "query.cond": condition ?? undefined,
-      "query.intr": intervention ?? undefined,
-      "filter.overallStatus": "RECRUITING",
-    },
-    43200,
-    "clinical_trials",
-  );
+  const fetchStudies = (status: string) =>
+    cachedGetJson<{ studies?: StudyEntry[] }>(
+      db,
+      "ctgov.studies",
+      "https://clinicaltrials.gov/api/v2/studies",
+      {
+        pageSize: limit,
+        "query.cond": condition ?? undefined,
+        "query.intr": intervention ?? undefined,
+        "filter.overallStatus": status,
+      },
+      43200,
+      "clinical_trials",
+    );
+
+  let resp = await fetchStudies("RECRUITING");
+  if (
+    statusFallback &&
+    (resp.data?.studies ?? []).length === 0 &&
+    (resp.trace.status === "ok" || resp.trace.status === "empty")
+  ) {
+    // Established generics often have no recruiting studies: show active/completed ones.
+    const fb = await fetchStudies(CTGOV_FALLBACK_STATUSES);
+    if (fb.trace.status !== "error") {
+      resp = fb;
+      resp.trace.detail =
+        "No recruiting studies found; showing active (not recruiting) and completed studies.";
+    }
+  }
 
   const trials: ClinicalTrialSummary[] = [];
   for (const s of resp.data?.studies ?? []) {

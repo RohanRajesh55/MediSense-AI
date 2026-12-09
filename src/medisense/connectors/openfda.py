@@ -4,6 +4,7 @@ import html
 import re
 
 from medisense.connectors.base import CachedAPIClient
+from medisense.connectors.text_utils import split_ingredients
 from medisense.schemas import (
     AdverseReactionSignal,
     FDADrugSafetyReport,
@@ -276,21 +277,22 @@ class OpenFDAConnector:
     ) -> tuple[FDADrugSafetyReport, list[ToolTraceEntry]]:
         """Retrieve FDA label warnings and top FAERS adverse reaction counts."""
         traces: list[ToolTraceEntry] = []
-        target_name = (
-            (drug.ingredient_name or drug.canonical_name or drug.query).split(",")[0].strip()
-        )
+        # Combination products keep every active ingredient ("acetaminophen, hydrocodone").
+        ingredients = split_ingredients(drug.ingredient_name or drug.canonical_name or drug.query)
 
         # 1. Try label queries in specificity order:
         #    rxcui -> generic_name -> brand_name -> general search
         search_queries: list[str] = []
         if drug.rxcui:
             search_queries.append(f'openfda.rxcui:"{drug.rxcui}"')
-        if target_name:
-            search_queries.append(f'openfda.generic_name:"{target_name}"')
-        if drug.query and drug.query.lower() != target_name.lower():
+        if ingredients:
+            search_queries.append(
+                " AND ".join(f'openfda.generic_name:"{ing}"' for ing in ingredients)
+            )
+        if drug.query and drug.query.lower() not in {i.lower() for i in ingredients}:
             search_queries.append(f'openfda.brand_name:"{drug.query}"')
-        if target_name:
-            search_queries.append(f'"{target_name}"')
+        if ingredients:
+            search_queries.append(" AND ".join(f'"{ing}"' for ing in ingredients))
 
         label_record: dict | None = None
         for q in search_queries:
@@ -308,14 +310,17 @@ class OpenFDAConnector:
                 break
 
         # 2. Query FAERS adverse reaction counts for the normalized substance
-        faers_target = target_name or drug.query
+        faers_targets = ingredients or ([drug.query] if drug.query else [])
         faers_signals: list[AdverseReactionSignal] = []
-        if faers_target:
+        if faers_targets:
+            faers_search = " AND ".join(
+                f'patient.drug.medicinalproduct:"{t}"' for t in faers_targets
+            )
             faers_data, faers_trace = await self._client.get_json(
                 "openfda.faers",
                 f"{OPENFDA_BASE}/event.json",
                 params={
-                    "search": f'patient.drug.medicinalproduct:"{faers_target}"',
+                    "search": faers_search,
                     "count": "patient.reaction.reactionmeddrapt.exact",
                     "limit": faers_limit,
                 },

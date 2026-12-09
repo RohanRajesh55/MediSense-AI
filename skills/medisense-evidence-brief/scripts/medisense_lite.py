@@ -705,6 +705,57 @@ def _ncbi_identity() -> dict[str, str]:
     return ident
 
 
+_INGREDIENT_SPLIT = re.compile(r"\s*(?:,|/|;|\+)\s*")
+# RxNav approximateTerm scores are unnormalized, so fuzzy candidates are accepted only when
+# their name is close (normalized edit distance) to what the user typed.
+MIN_APPROX_SIMILARITY = 0.75
+MAX_EVIDENCE_QUERY_TERMS = 4
+CTGOV_FALLBACK_STATUSES = "ACTIVE_NOT_RECRUITING,COMPLETED"
+
+
+def split_ingredients(name: str | None) -> list[str]:
+    if not name:
+        return []
+    parts = [p.strip() for p in _INGREDIENT_SPLIT.split(name) if p and p.strip()]
+    return list(dict.fromkeys(parts))
+
+
+def _levenshtein(a: str, b: str) -> int:
+    if len(a) < len(b):
+        a, b = b, a
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
+
+
+def name_similarity(query: str, candidate: str) -> float:
+    q = " ".join(query.lower().split())
+    c = " ".join(candidate.lower().split())
+    if not q or not c:
+        return 0.0
+    best = 0.0
+    for target in (c, " ".join(c.split()[: len(q.split())])):
+        best = max(best, 1 - _levenshtein(q, target) / max(len(q), len(target)))
+    return best
+
+
+def _interleave_unique(groups: list[list[dict[str, Any]]], key: str, limit: int) -> list[Any]:
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for i in range(max((len(g) for g in groups), default=0)):
+        for g in groups:
+            if i < len(g) and g[i][key] not in seen:
+                seen.add(g[i][key])
+                out.append(g[i])
+                if len(out) >= limit:
+                    return out
+    return out
+
+
 def _normalize_drug(name: str, cache: LiteCache) -> dict[str, Any]:
     data = _http_get_json(
         "https://rxnav.nlm.nih.gov/REST/rxcui.json",
@@ -716,12 +767,18 @@ def _normalize_drug(name: str, cache: LiteCache) -> dict[str, Any]:
     if not rxcui:
         approx = _http_get_json(
             "https://rxnav.nlm.nih.gov/REST/approximateTerm.json",
-            {"term": name, "maxEntries": 1},
+            {"term": name, "maxEntries": 3},
             cache,
         )
         cands = (approx or {}).get("approximateGroup", {}).get("candidate") or []
-        if cands:
-            rxcui = str(cands[0].get("rxcui"))
+        for cand in cands:
+            if (
+                cand.get("rxcui")
+                and cand.get("name")
+                and name_similarity(name, str(cand["name"])) >= MIN_APPROX_SIMILARITY
+            ):
+                rxcui = str(cand["rxcui"])
+                break
     if not rxcui:
         return {"query": name, "rxcui": None, "ingredient": name.lower()}
 
@@ -739,11 +796,13 @@ def _normalize_drug(name: str, cache: LiteCache) -> dict[str, Any]:
             {"tty": "IN"},
             cache,
         )
+        names: list[str] = []
         for grp in (rel or {}).get("relatedGroup", {}).get("conceptGroup") or []:
-            cps = grp.get("conceptProperties") or []
-            if cps and cps[0].get("name"):
-                ingredient = str(cps[0]["name"]).lower()
-                break
+            for cp in grp.get("conceptProperties") or []:
+                if cp.get("name"):
+                    names.append(str(cp["name"]).lower())
+        if names:
+            ingredient = ", ".join(dict.fromkeys(names))
     return {
         "query": name,
         "rxcui": rxcui,
@@ -786,13 +845,14 @@ def _match_symptoms_against_text(
 
 def _drug_safety(med: str, symptoms: list[str], cache: LiteCache) -> dict[str, Any]:
     norm = _normalize_drug(med, cache)
-    ing = norm["ingredient"]
+    # Combination products keep every active ingredient ("acetaminophen, hydrocodone").
+    ingredients = split_ingredients(norm["ingredient"])
     queries: list[str] = []
     if norm.get("rxcui"):
         queries.append(f'openfda.rxcui:"{norm["rxcui"]}"')
-    if ing:
-        queries.append(f'openfda.generic_name:"{ing}"')
-    if med and med.lower() != ing.lower():
+    if ingredients:
+        queries.append(" AND ".join(f'openfda.generic_name:"{i}"' for i in ingredients))
+    if med and med.lower() not in {i.lower() for i in ingredients}:
         queries.append(f'openfda.brand_name:"{med}"')
     rec = None
     for q in queries:
@@ -808,7 +868,9 @@ def _drug_safety(med: str, symptoms: list[str], cache: LiteCache) -> dict[str, A
     faers_data = _http_get_json(
         "https://api.fda.gov/drug/event.json",
         {
-            "search": f'patient.drug.medicinalproduct:"{ing}"',
+            "search": " AND ".join(
+                f'patient.drug.medicinalproduct:"{t}"' for t in (ingredients or [med])
+            ),
             "count": "patient.reaction.reactionmeddrapt.exact",
             "limit": 6,
         },
@@ -842,6 +904,7 @@ def _trials(
     intervention: str | None,
     limit: int,
     cache: LiteCache,
+    status_fallback: bool = True,
 ) -> list[dict[str, Any]]:
     params: dict[str, Any] = {"filter.overallStatus": "RECRUITING", "pageSize": limit}
     if condition:
@@ -849,6 +912,12 @@ def _trials(
     if intervention:
         params["query.intr"] = intervention
     data = _http_get_json("https://clinicaltrials.gov/api/v2/studies", params, cache)
+    if data is not None and not data.get("studies") and status_fallback:
+        # Established generics often have no recruiting studies: show active/completed ones.
+        fb_params = {**params, "filter.overallStatus": CTGOV_FALLBACK_STATUSES}
+        fb = _http_get_json("https://clinicaltrials.gov/api/v2/studies", fb_params, cache)
+        if fb is not None:
+            data = fb
     out: list[dict[str, Any]] = []
     for s in (data or {}).get("studies") or []:
         ps = s.get("protocolSection") or {}
@@ -950,25 +1019,39 @@ def main() -> int:
         cond = args.condition.strip() or None
         rf = run_red_flags(syms, args.context)
         drugs = [_drug_safety(m, syms, cache) for m in meds]
-        norm_meds = [
-            (d["normalized"].get("ingredient") or d["normalized"].get("query") or "")
-            .split(",")[0]
-            .strip()
-            for d in drugs
-        ]
-        trial_cond = cond or (", ".join(syms[:3]) if syms else None)
-        trial_intr = norm_meds[0] if norm_meds else None
-        trials = (
-            _trials(trial_cond, trial_intr, args.limit, cache)
-            if (cond or norm_meds or syms)
-            else []
+        # Every entered medication (and every combination ingredient) feeds the trial and
+        # literature lookups, not just the first one.
+        norm_meds = list(
+            dict.fromkeys(
+                ing
+                for d in drugs
+                for ing in split_ingredients(
+                    d["normalized"].get("ingredient") or d["normalized"].get("query")
+                )
+            )
         )
-        q_terms = [x for x in [cond, *norm_meds[:1], *syms[:1]] if x]
-        articles: list[dict[str, Any]] = []
-        if q_terms:
-            articles = _pubmed(" AND ".join(f'"{t}"' for t in q_terms[:2]), args.limit, cache)
-            if not articles and len(q_terms) > 1:
-                articles = _pubmed(f'"{q_terms[0]}"', args.limit, cache)
+        query_meds = norm_meds[:MAX_EVIDENCE_QUERY_TERMS]
+        trial_cond = cond or (", ".join(syms[:3]) if syms else None)
+        trials: list[dict[str, Any]] = []
+        if cond or query_meds or syms:
+            trial_groups = [
+                _trials(trial_cond, intr, args.limit, cache) for intr in (query_meds or [None])
+            ]
+            trials = _interleave_unique(trial_groups, "nct_id", args.limit)
+
+        pubmed_queries: list[tuple[str, str]] = []
+        for med in query_meds or [None]:
+            terms = [x for x in [cond, med, *syms[:1]] if x]
+            if terms:
+                q = " AND ".join(f'"{t}"' for t in terms[:2])
+                if q not in {pq for pq, _ in pubmed_queries}:
+                    pubmed_queries.append((q, terms[0]))
+        article_groups = [_pubmed(q, args.limit, cache) for q, _ in pubmed_queries]
+        if pubmed_queries and not any(article_groups):
+            fallback = f'"{pubmed_queries[0][1]}"'
+            if fallback not in {pq for pq, _ in pubmed_queries}:
+                article_groups.append(_pubmed(fallback, args.limit, cache))
+        articles = _interleave_unique(article_groups, "pmid", args.limit)
 
         reg: list[str] = []
         for d in drugs:

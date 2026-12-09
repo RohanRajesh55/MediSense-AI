@@ -7,6 +7,7 @@ from medisense.connectors.clinical_trials import ClinicalTrialsConnector
 from medisense.connectors.openfda import OpenFDAConnector
 from medisense.connectors.pubmed import PubMedConnector
 from medisense.connectors.rxnorm import RxNormConnector
+from medisense.connectors.text_utils import interleave_unique, split_ingredients
 from medisense.safety.red_flags import screen_red_flags
 from medisense.schemas import (
     ClinicalTrialSummary,
@@ -18,6 +19,8 @@ from medisense.schemas import (
 )
 
 DEFAULT_CONNECTOR_TIMEOUT_S = 10.0
+# Cap on distinct medications/ingredients queried against ClinicalTrials.gov and PubMed.
+MAX_EVIDENCE_QUERY_TERMS = 4
 
 
 def _build_clinician_questions(
@@ -174,46 +177,77 @@ class MediSenseService:
         else:
             source_statuses.append(SourceStatus(source="rxnorm_openfda", status="skipped"))
 
-        normalized_meds = [
-            (r.normalized.ingredient_name or r.query).split(",")[0].strip() for r in reports
-        ] or clean_meds
+        # Every entered medication (and every ingredient of combination products) feeds the
+        # trial and literature lookups, not just the first one.
+        normalized_meds = list(
+            dict.fromkeys(
+                ing
+                for r in reports
+                for ing in split_ingredients(r.normalized.ingredient_name or r.query)
+            )
+        ) or clean_meds
+        query_meds = normalized_meds[:MAX_EVIDENCE_QUERY_TERMS]
 
         trial_cond = clean_condition or (", ".join(clean_symptoms[:3]) if clean_symptoms else None)
-        trial_intr = normalized_meds[0] if normalized_meds else None
-        pubmed_terms = [
-            p for p in [clean_condition, *normalized_meds[:1], *clean_symptoms[:1]] if p
-        ]
-        pubmed_query = " AND ".join(f'"{t}"' for t in pubmed_terms[:2]) if pubmed_terms else ""
+        trial_intr = query_meds[0] if query_meds else None
 
-        async def _run_trials() -> tuple[list[ClinicalTrialSummary], ToolTraceEntry]:
+        pubmed_queries: list[tuple[str, str]] = []
+        for med in query_meds or [None]:
+            terms = [p for p in [clean_condition, med, *clean_symptoms[:1]] if p]
+            if terms:
+                query = " AND ".join(f'"{t}"' for t in terms[:2])
+                if query not in {q for q, _ in pubmed_queries}:
+                    pubmed_queries.append((query, terms[0]))
+        pubmed_query = pubmed_queries[0][0] if pubmed_queries else ""
+
+        async def _run_trials() -> tuple[list[ClinicalTrialSummary], list[ToolTraceEntry]]:
             if not (trial_cond or trial_intr):
-                return [], ToolTraceEntry(
-                    tool="clinical_trials",
-                    endpoint="https://clinicaltrials.gov/api/v2/studies",
-                    status="empty",
-                    detail="Skipped: no condition or medication provided",
-                )
-            return await asyncio.wait_for(
-                self.trials.search_trials(
-                    condition=trial_cond, intervention=trial_intr, limit=max_trials
+                return [], [
+                    ToolTraceEntry(
+                        tool="clinical_trials",
+                        endpoint="https://clinicaltrials.gov/api/v2/studies",
+                        status="empty",
+                        detail="Skipped: no condition or medication provided",
+                    )
+                ]
+            interventions: list[str | None] = list(query_meds) or [None]
+            results = await asyncio.wait_for(
+                asyncio.gather(
+                    *(
+                        self.trials.search_trials(
+                            condition=trial_cond, intervention=intr, limit=max_trials
+                        )
+                        for intr in interventions
+                    )
                 ),
                 timeout=self.connector_timeout,
             )
+            merged = interleave_unique([r[0] for r in results], lambda t: t.nct_id, max_trials)
+            return merged, [r[1] for r in results]
 
         async def _run_pubmed() -> tuple[list[PubMedArticle], list[ToolTraceEntry]]:
-            if not pubmed_query:
+            if not pubmed_queries:
                 return [], []
-            articles, p_traces = await asyncio.wait_for(
-                self.pubmed.search_articles(pubmed_query, limit=max_pubmed),
-                timeout=self.connector_timeout,
-            )
-            if not articles and len(pubmed_terms) > 1:
-                fb_articles, fb_traces = await asyncio.wait_for(
-                    self.pubmed.search_articles(f'"{pubmed_terms[0]}"', limit=max_pubmed),
-                    timeout=self.connector_timeout,
-                )
-                return fb_articles, [*p_traces, *fb_traces]
-            return articles, p_traces
+
+            async def _search() -> tuple[list[PubMedArticle], list[ToolTraceEntry]]:
+                groups: list[list[PubMedArticle]] = []
+                all_traces: list[ToolTraceEntry] = []
+                # Sequential so NCBI pacing applies between queries.
+                for query, _ in pubmed_queries:
+                    found, q_traces = await self.pubmed.search_articles(query, limit=max_pubmed)
+                    groups.append(found)
+                    all_traces.extend(q_traces)
+                if not any(groups):
+                    fallback = f'"{pubmed_queries[0][1]}"'
+                    if fallback not in {q for q, _ in pubmed_queries}:
+                        fb, fb_traces = await self.pubmed.search_articles(
+                            fallback, limit=max_pubmed
+                        )
+                        groups.append(fb)
+                        all_traces.extend(fb_traces)
+                return interleave_unique(groups, lambda a: a.pmid, max_pubmed), all_traces
+
+            return await asyncio.wait_for(_search(), timeout=self.connector_timeout)
 
         trials_outcome, pubmed_outcome = await asyncio.gather(
             _run_trials(),
@@ -237,16 +271,17 @@ class MediSenseService:
                 SourceStatus(source="clinical_trials", status="error", message=msg)
             )
         else:
-            trial_list, trial_trace = trials_outcome
-            traces.append(trial_trace)
+            trial_list, trial_traces = trials_outcome
+            traces.extend(trial_traces)
+            trial_errors = [t for t in trial_traces if t.status == "error"]
             if not (trial_cond or trial_intr):
                 source_statuses.append(SourceStatus(source="clinical_trials", status="skipped"))
-            elif trial_trace.status == "error":
+            elif trial_errors and len(trial_errors) == len(trial_traces):
                 source_statuses.append(
                     SourceStatus(
                         source="clinical_trials",
                         status="error",
-                        message=f"ClinicalTrials.gov error ({trial_trace.detail}).",
+                        message=f"ClinicalTrials.gov error ({trial_errors[0].detail}).",
                     )
                 )
             else:

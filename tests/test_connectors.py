@@ -362,3 +362,156 @@ async def test_retry_after_header_is_honored_on_429(monkeypatch) -> None:
         data, trace = await client.get_json("t", "https://eutils.ncbi.nlm.nih.gov/x")
     assert data == {"ok": True} and trace.status == "ok"
     assert sleeps == [2.0]
+
+
+def _multi_med_handler(seen: list[httpx.Request]):
+    rx = {"metformin": "6809", "semaglutide": "1991302", "vicodin": "214181"}
+    names = {"6809": "metformin", "1991302": "semaglutide", "214181": "Vicodin"}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        path = request.url.path
+        params = request.url.params
+        if path.endswith("/rxcui.json"):
+            rid = rx.get(params.get("name", "").lower())
+            return httpx.Response(200, json={"idGroup": {"rxnormId": [rid] if rid else []}})
+        if path.endswith("/approximateTerm.json"):
+            cands = {
+                "banana bread": [{"rxcui": "891830", "name": "Banana", "score": "12.6"}],
+                "metformn": [{"rxcui": "6809", "name": "metformin", "score": "8.4"}],
+            }.get(params.get("term", "").lower(), [])
+            return httpx.Response(200, json={"approximateGroup": {"candidate": cands}})
+        if path.endswith("/properties.json"):
+            cid = path.split("/")[-2]
+            tty = "BN" if cid == "214181" else "IN"
+            return httpx.Response(
+                200, json={"properties": {"rxcui": cid, "name": names[cid], "tty": tty}}
+            )
+        if path.endswith("/related.json"):
+            cps = [{"name": "acetaminophen"}, {"name": "hydrocodone"}]
+            return httpx.Response(
+                200, json={"relatedGroup": {"conceptGroup": [{"conceptProperties": cps}]}}
+            )
+        if path.endswith("/drug/label.json") or path.endswith("/drug/event.json"):
+            return httpx.Response(404, json={})
+        if path.endswith("/api/v2/studies"):
+            intr = params.get("query.intr", "")
+            status = params.get("filter.overallStatus", "")
+            if intr == "semaglutide" and status == "RECRUITING":
+                return httpx.Response(200, json={"studies": []})
+            nct = {"metformin": "NCT00000001", "semaglutide": "NCT00000002"}.get(intr)
+            if not nct:
+                return httpx.Response(200, json={"studies": []})
+            study = {
+                "protocolSection": {
+                    "identificationModule": {"nctId": nct, "briefTitle": intr},
+                    "statusModule": {
+                        "overallStatus": "RECRUITING" if status == "RECRUITING" else "COMPLETED"
+                    },
+                }
+            }
+            return httpx.Response(200, json={"studies": [study]})
+        if path.endswith("/esearch.fcgi"):
+            term = params.get("term", "")
+            ids = ["30000001"] if "metformin" in term else ["30000002"]
+            return httpx.Response(200, json={"esearchresult": {"idlist": ids}})
+        if path.endswith("/esummary.fcgi"):
+            ids = params.get("id", "").split(",")
+            return httpx.Response(
+                200, json={"result": {i: {"title": f"Article {i}", "source": "J"} for i in ids}}
+            )
+        return httpx.Response(404, json={})
+
+    return handler
+
+
+async def test_evidence_brief_queries_every_medication() -> None:
+    from medisense.connectors.base import HostRateLimiter
+    from medisense.service import MediSenseService
+
+    seen: list[httpx.Request] = []
+    transport = httpx.MockTransport(_multi_med_handler(seen))
+    async with httpx.AsyncClient(transport=transport) as hc:
+        svc = MediSenseService(
+            CachedAPIClient(
+                cache=SQLiteTTLCache(":memory:"), http_client=hc, rate_limiter=HostRateLimiter()
+            )
+        )
+        brief = await svc.build_evidence_brief(
+            medications=["metformin", "semaglutide"], condition="type 2 diabetes"
+        )
+
+    assert {t.nct_id for t in brief.clinical_trials} == {"NCT00000001", "NCT00000002"}
+    assert {a.pmid for a in brief.pubmed_articles} == {"30000001", "30000002"}
+    # Semaglutide had no recruiting study: the active/completed fallback filled the gap.
+    sema = next(t for t in brief.clinical_trials if t.nct_id == "NCT00000002")
+    assert sema.status == "COMPLETED"
+    intr_queried = {r.url.params.get("query.intr") for r in seen if "studies" in r.url.path}
+    assert intr_queried == {"metformin", "semaglutide"}
+
+
+async def test_trials_fall_back_to_active_and_completed_statuses() -> None:
+    from medisense.connectors.base import HostRateLimiter
+    from medisense.connectors.clinical_trials import FALLBACK_STATUSES, ClinicalTrialsConnector
+
+    seen: list[httpx.Request] = []
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_multi_med_handler(seen))) as hc:
+        client = CachedAPIClient(
+            cache=SQLiteTTLCache(":memory:"), http_client=hc, rate_limiter=HostRateLimiter()
+        )
+        trials, trace = await ClinicalTrialsConnector(client).search_trials(
+            intervention="semaglutide"
+        )
+        strict, strict_trace = await ClinicalTrialsConnector(client).search_trials(
+            intervention="semaglutide", status_fallback=False
+        )
+    assert [t.nct_id for t in trials] == ["NCT00000002"]
+    assert "completed" in (trace.detail or "").lower()
+    statuses = [r.url.params.get("filter.overallStatus") for r in seen]
+    assert statuses[:2] == ["RECRUITING", FALLBACK_STATUSES]
+    assert strict == [] and strict_trace.status == "empty"
+
+
+async def test_combination_products_keep_all_ingredients() -> None:
+    from medisense.connectors.base import HostRateLimiter
+    from medisense.connectors.rxnorm import RxNormConnector
+
+    seen: list[httpx.Request] = []
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_multi_med_handler(seen))) as hc:
+        client = CachedAPIClient(
+            cache=SQLiteTTLCache(":memory:"), http_client=hc, rate_limiter=HostRateLimiter()
+        )
+        drug, _ = await RxNormConnector(client).normalize_drug("Vicodin")
+        await OpenFDAConnector(client).lookup_drug_safety(drug)
+
+    assert drug.ingredient_name == "acetaminophen, hydrocodone"
+    label_searches = [r.url.params["search"] for r in seen if r.url.path.endswith("label.json")]
+    assert 'openfda.generic_name:"acetaminophen" AND openfda.generic_name:"hydrocodone"' in (
+        label_searches
+    )
+    faers = [r.url.params["search"] for r in seen if r.url.path.endswith("event.json")]
+    assert faers == [
+        'patient.drug.medicinalproduct:"acetaminophen" AND '
+        'patient.drug.medicinalproduct:"hydrocodone"'
+    ]
+
+
+async def test_weak_rxnorm_approximate_matches_stay_unmapped() -> None:
+    from medisense.connectors.base import HostRateLimiter
+    from medisense.connectors.rxnorm import RxNormConnector
+    from medisense.connectors.text_utils import name_similarity, split_ingredients
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_multi_med_handler([]))) as hc:
+        client = CachedAPIClient(
+            cache=SQLiteTTLCache(":memory:"), http_client=hc, rate_limiter=HostRateLimiter()
+        )
+        junk, _ = await RxNormConnector(client).normalize_drug("banana bread")
+        typo, _ = await RxNormConnector(client).normalize_drug("metformn")
+
+    assert junk.rxcui is None and junk.match_type == "unmapped"
+    assert typo.rxcui == "6809" and typo.match_type == "approximate"
+    assert name_similarity("amoxicilin 500", "amoxicillin 500 MG Oral Capsule") >= 0.75
+    assert split_ingredients("acetaminophen / hydrocodone, acetaminophen") == [
+        "acetaminophen",
+        "hydrocodone",
+    ]

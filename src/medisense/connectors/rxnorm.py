@@ -1,6 +1,7 @@
 """NLM RxNorm REST API connector for medication name normalization."""
 
 from medisense.connectors.base import CachedAPIClient
+from medisense.connectors.text_utils import pick_approximate_candidate
 from medisense.schemas import NormalizedDrug, ToolTraceEntry
 
 RXNORM_BASE = "https://rxnav.nlm.nih.gov/REST"
@@ -46,8 +47,11 @@ class RxNormConnector:
             )
             traces.append(approx_trace)
             candidates = (approx_data or {}).get("approximateGroup", {}).get("candidate") or []
-            if candidates:
-                rxcui = str(candidates[0].get("rxcui"))
+            # Only accept fuzzy hits whose name is close to the input; weak matches stay
+            # unmapped instead of resolving arbitrary strings to unrelated RxCUIs.
+            picked = pick_approximate_candidate(query, candidates)
+            if picked:
+                rxcui = picked
                 match_type = "approximate"
 
         if not rxcui:
