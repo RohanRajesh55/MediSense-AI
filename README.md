@@ -119,12 +119,15 @@ Explore the MediSense MCP server listing on **[Glama (`glama.ai/mcp/servers/Roha
 - Browse all 7 exposed MCP tools (`screen_red_flags`, `normalize_medication`, `lookup_drug_safety`, `find_clinical_trials`, `search_pubmed_evidence`, `verify_citations`, `build_evidence_brief`) and check the server's quality & security score.
 - Test tool calls interactively in your browser using **[MCP Inspector](https://glama.ai/mcp/inspector)**.
 
-### 3. Documentation & Contributing
+### 3. Documentation, Research & Contributing
 
 - **Integration Manual (MCP, REST API, `SKILL.md` CLI, Custom Domains & Render):** [docs/INTEGRATION.md](docs/INTEGRATION.md)
-- **Contributor Guide & Cross-Runtime Parity Rules:** [CONTRIBUTING.md](CONTRIBUTING.md)
-- **Starter Issues (`good first issue`):** [Browse open contributor tasks](https://github.com/RohanRajesh55/MediSense-AI/issues?q=is%3Aopen+label%3A%22good+first+issue%22)
-- **Questions & Ideas:** [GitHub Discussions](https://github.com/RohanRajesh55/MediSense-AI/discussions)
+- **Research & Academic Roadmap (FAERS PRR/ROR, CPIC PGx, MedHallu / CARE-Bench & JOSS):** [docs/RESEARCH_ROADMAP.md](docs/RESEARCH_ROADMAP.md)
+- **Contributor Guide & Cross-Runtime Parity Rules:** [CONTRIBUTING.md](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Security Policy](SECURITY.md)
+- **Open Tasks (Bio, Pharmacology & CS/ML):** [Browse GitHub Issues](https://github.com/RohanRajesh55/MediSense-AI/issues?q=is%3Aopen) · [Starter `good first issue` list](https://github.com/RohanRajesh55/MediSense-AI/issues?q=is%3Aopen+label%3A%22good+first+issue%22)
+- **Questions, Co-Authorship & Ideas:** [GitHub Discussions](https://github.com/RohanRajesh55/MediSense-AI/discussions)
+
+If MediSense-AI helps your research, coursework, or clinical engineering workflow, please **star the repo** and cite it via GitHub's **"Cite this repository"** button ([CITATION.cff](CITATION.cff)).
 
 ---
 
@@ -156,13 +159,16 @@ cd web && npm test && npm run build
 ```text
 MediSense-AI/
 ├── LICENSE                        # MIT License
+├── CITATION.cff                   # Academic software citation metadata
+├── CODE_OF_CONDUCT.md             # Contributor Covenant v2.1
+├── SECURITY.md                    # Vulnerability reporting & non-PHI guarantees
 ├── pyproject.toml                 # Python package & tool config
 ├── glama.json                     # Glama MCP maintainer verification
 ├── server.json                    # Official MCP Registry manifest
 ├── CONTRIBUTING.md                # Contributor & cross-runtime parity guide
 ├── render.yaml                    # Optional Render deployment for Python FastAPI
-├── docs/                          # Integration manual & social preview banner
-├── .github/                       # CI workflow, issue forms & PR template
+├── docs/                          # Integration manual, research roadmap & social preview
+├── .github/                       # CI workflows, Dependabot, CODEOWNERS, templates
 ├── web/                           # React 19 + Tailwind CSS v4 + Cloudflare Worker + D1
 │   ├── wrangler.jsonc             # Workers Static Assets + D1 binding + observability
 │   ├── vite.config.ts             # Vite + @cloudflare/vite-plugin + @tailwindcss/vite

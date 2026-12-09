@@ -1,0 +1,30 @@
+cff-version: 1.2.0
+title: "MediSense-AI: Evidence-Grounded Medication Safety, Clinical Trial Discovery, and Deterministic Red-Flag Triage"
+message: "If you use MediSense-AI or its evaluation suite in research, benchmarks, or educational tools, please cite it using the metadata below."
+type: software
+authors:
+  - alias: "RohanRajesh55"
+    given-names: "Rohan"
+    family-names: "Rajesh"
+license: MIT
+version: "2.0.0"
+repository-code: "https://github.com/RohanRajesh55/MediSense-AI"
+url: "https://medisense-ai.pages.dev"
+abstract: >
+  MediSense-AI is an open-source, multi-runtime biomedical evidence and clinical-AI safety platform
+  spanning a React/Cloudflare Edge Worker workbench, an MCP server and FastAPI service, and a
+  zero-dependency portable agent skill bundle. It combines deterministic multilingual negation-aware
+  red-flag screening, NLM RxNorm drug normalization, OpenFDA structured label and FAERS post-market
+  signal extraction, ClinicalTrials.gov v2 search, NCBI PubMed citation retrieval, and post-generation
+  citation verification across Python, TypeScript, and stdlib CLI runtimes.
+keywords:
+  - clinical-ai
+  - pharmacovigilance
+  - medication-safety
+  - citation-verification
+  - openfda
+  - rxnorm
+  - clinical-trials
+  - pubmed
+  - model-context-protocol
+  - rag-grounding
