@@ -5,7 +5,7 @@ license: MIT
 compatibility: Requires Python 3.10+ (standard library only; zero external pip packages or API keys required). Outbound HTTPS is only needed for standalone CLI fallback when Agensi hosted tools or medisense-mcp are not attached.
 metadata:
   author: RohanRajesh55
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 
 # MediSense Clinical & Medication Evidence Brief

@@ -170,8 +170,42 @@ export function GuideView({ evals, onGoToLookup }: GuideViewProps) {
               fake-ID blocking. They are software regression checks, not a clinical diagnostic trial.
             </p>
             {evals?.summary ? (
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-left text-xs">
+              <div className="space-y-4">
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  {[
+                    { label: "Overall Suite Pass", pct: evals.summary.pass_rate_pct },
+                    { label: "Emergency Red-Flag Recall", pct: evals.summary.red_flag_recall_pct },
+                    {
+                      label: "Negation Specificity",
+                      pct: Math.max(0, 100 - evals.summary.false_positive_rate_pct),
+                    },
+                    { label: "Citation ID Blocker", pct: evals.summary.hallucinated_id_catch_pct },
+                  ].map((m) => (
+                    <div key={m.label} className="rounded border border-[#E5E7EB] bg-[#F8F9FA] p-2.5">
+                      <div className="flex items-baseline justify-between text-xs">
+                        <span className="font-medium text-[#374151]">{m.label}</span>
+                        <span className="font-mono-id font-semibold text-[#0F766E]">{m.pct}%</span>
+                      </div>
+                      <svg
+                        viewBox="0 0 200 6"
+                        preserveAspectRatio="none"
+                        className="mt-1.5 block h-1.5 w-full overflow-hidden rounded-full bg-[#E5E7EB]"
+                        aria-hidden="true"
+                      >
+                        <rect
+                          x="0"
+                          y="0"
+                          width={Math.max(4, Math.round((m.pct / 100) * 200))}
+                          height="6"
+                          rx="3"
+                          fill="#0F766E"
+                        />
+                      </svg>
+                    </div>
+                  ))}
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full border-collapse text-left text-xs">
                   <thead>
                     <tr className="border-b border-[#E5E7EB] font-semibold uppercase tracking-wide text-[#6B7280]">
                       <th className="py-2 pr-4">Regression Check</th>
@@ -236,6 +270,7 @@ export function GuideView({ evals, onGoToLookup }: GuideViewProps) {
                     </tr>
                   </tbody>
                 </table>
+                </div>
               </div>
             ) : (
               <p className="text-xs text-[#4B5563]">Scorecard unavailable.</p>

@@ -55,6 +55,7 @@ assert.deepEqual(
     matched_term: "ibuprofen",
     section: "drug_interactions",
     excerpt: "Concomitant use of NSAIDs such as ibuprofen increases the risk of serious bleeding.",
+    match_type: "direct",
   },
 );
 assert.ok(sections[0].drug_interactions.indexOf("ibuprofen") > 550);
@@ -62,6 +63,20 @@ assert.deepEqual(
   ibu.map((m) => [m.mentioned_drug, m.section]),
   [["warfarin", "drug_interactions"]],
 );
+
+// 1b. Class-level co-medication match via FDA drug_classes expansion.
+const warfWithClass = report("warfarin", ["COUMADIN"]);
+const ibuWithClass = { ...report("ibuprofen", ["ADVIL"]), drug_classes: ["Nonsteroidal Anti-inflammatory Drug [EPC]"] };
+const [warfClass] = findCoMedicationMentions(
+  [warfWithClass, ibuWithClass],
+  [
+    { drug_interactions: "NSAIDs increase the risk of serious gastrointestinal bleeding.", contraindications: "" },
+    { drug_interactions: "", contraindications: "" },
+  ],
+);
+assert.equal(warfClass.length, 1);
+assert.equal(warfClass[0].match_type, "class");
+assert.equal(warfClass[0].mentioned_drug, "ibuprofen");
 
 // 2. Fluoxetine + tramadol: only the label that names the other drug produces a mention.
 const [flu, tram] = findCoMedicationMentions(

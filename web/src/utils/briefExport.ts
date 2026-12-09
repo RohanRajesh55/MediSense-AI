@@ -67,7 +67,26 @@ export function buildBriefExportModel(brief: EvidenceBrief, generatedAt = new Da
       sections.push({
         title: `Top FAERS Reported Reactions: ${name}`,
         paragraphs: [FAERS_EXPORT_CAVEAT],
-        items: faers.map((f) => `${oneLine(f.term)}: ${f.report_count.toLocaleString("en-US")} reports`),
+        items: faers.map((f) => {
+          const stats =
+            typeof f.ror === "number" &&
+            typeof f.ror_ci_low === "number" &&
+            typeof f.ror_ci_high === "number"
+              ? ` | ROR ${f.ror.toFixed(2)} [${f.ror_ci_low.toFixed(2)}-${f.ror_ci_high.toFixed(2)}]${typeof f.prr === "number" ? `, PRR ${f.prr.toFixed(2)}` : ""}${f.is_disproportionality_signal ? " [SIGNAL]" : ""}`
+              : "";
+          return `${oneLine(f.term)}: ${f.report_count.toLocaleString("en-US")} reports${stats}`;
+        }),
+      });
+    }
+    const pgx = report.pgx_guidance ?? [];
+    if (pgx.length > 0) {
+      sections.push({
+        title: `CPIC Pharmacogenomics: ${name}`,
+        paragraphs: ["Peer-reviewed CPIC gene-drug annotations (educational pointer only):"],
+        items: pgx.map(
+          (g) =>
+            `${g.gene} (CPIC Level ${g.cpic_level})${g.guideline_name ? `: ${oneLine(g.guideline_name)}` : ""}`,
+        ),
       });
     }
     const mentions = report.co_medication_mentions ?? [];
@@ -77,10 +96,10 @@ export function buildBriefExportModel(brief: EvidenceBrief, generatedAt = new Da
         paragraphs: [
           "Keyword match only: absence of a match never guarantees absence of an interaction. Ask your pharmacist.",
         ],
-        items: mentions.map(
-          (m) =>
-            `${m.mentioned_drug} (${m.section === "drug_interactions" ? "Drug Interactions" : "Contraindications"}): ${oneLine(m.excerpt)}`,
-        ),
+        items: mentions.map((m) => {
+          const label = m.match_type === "class" ? `class ${m.matched_term} (${m.mentioned_drug})` : m.mentioned_drug;
+          return `${label} (${m.section === "drug_interactions" ? "Drug Interactions" : "Contraindications"}): ${oneLine(m.excerpt)}`;
+        }),
       });
     }
   }
@@ -95,7 +114,8 @@ export function buildBriefExportModel(brief: EvidenceBrief, generatedAt = new Da
         (t) => `${t.nct_id}: ${oneLine(t.title)} [${t.status}] https://clinicaltrials.gov/study/${t.nct_id}`,
       ),
       ...brief.pubmed_articles.map(
-        (a) => `PMID:${a.pmid}: ${oneLine(a.title)} (${oneLine(a.journal)}) https://pubmed.ncbi.nlm.nih.gov/${a.pmid}/`,
+        (a) =>
+          `PMID:${a.pmid}${a.is_retracted ? " [RETRACTED]" : ""}${a.evidence_level ? ` [${a.evidence_level}]` : ""}: ${oneLine(a.title)} (${oneLine(a.journal)}) https://pubmed.ncbi.nlm.nih.gov/${a.pmid}/`,
       ),
     ],
   });
@@ -157,6 +177,21 @@ export function downloadBriefMarkdown(brief: EvidenceBrief): void {
   const link = document.createElement("a");
   link.href = url;
   link.download = briefFileName(now);
+  link.rel = "noopener";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+/** Download structured JSON (includes FAERS PRR/ROR stats, CPIC PGx, eligibility, and citations). */
+export function downloadBriefJson(brief: EvidenceBrief): void {
+  const now = new Date();
+  const blob = new Blob([JSON.stringify(brief, null, 2)], { type: "application/json;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = briefFileName(now).replace(/\.md$/, ".json");
   link.rel = "noopener";
   document.body.appendChild(link);
   link.click();

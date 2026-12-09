@@ -97,3 +97,102 @@ def clean_label_text(values: list[str] | str | None) -> str:
         return ""
     joined = values if isinstance(values, str) else " ".join(str(v) for v in values if v)
     return _WS_RE.sub(" ", html.unescape(_TAG_RE.sub(" ", joined))).strip()
+
+
+# Curated lay-symptom <-> clinical MedDRA/SNOMED & US/UK spelling crosswalk.
+SYMPTOM_SYNONYMS: dict[str, tuple[str, ...]] = {
+    "shortness of breath": ("dyspnea", "dyspnoea", "breathlessness"),
+    "difficulty breathing": ("dyspnea", "dyspnoea", "respiratory distress"),
+    "heartburn": ("dyspepsia", "acid reflux", "gastroesophageal reflux"),
+    "stomach pain": ("abdominal pain", "epigastric pain", "gastric pain"),
+    "diarrhea": ("diarrhoea",),
+    "diarrhoea": ("diarrhea",),
+    "swelling": ("oedema", "edema", "angioedema"),
+    "nosebleed": ("epistaxis",),
+    "muscle pain": ("myalgia",),
+    "muscle ache": ("myalgia",),
+    "joint pain": ("arthralgia",),
+    "itching": ("pruritus",),
+    "rash": ("erythema", "urticaria", "maculopapular"),
+    "hives": ("urticaria",),
+    "dizziness": ("vertigo", "lightheadedness"),
+    "vomiting": ("emesis",),
+    "emesis": ("vomiting",),
+    "dyspepsia": ("heartburn", "indigestion"),
+    "epistaxis": ("nosebleed",),
+    "myalgia": ("muscle pain",),
+    "arthralgia": ("joint pain",),
+    "pruritus": ("itching",),
+    "urticaria": ("hives", "rash"),
+    "syncope": ("fainting",),
+    "dyspnea": ("shortness of breath", "difficulty breathing"),
+    "dyspnoea": ("shortness of breath", "difficulty breathing"),
+    "fatigue": ("asthenia", "malaise"),
+    "hair loss": ("alopecia",),
+    "high blood pressure": ("hypertension",),
+    "low blood pressure": ("hypotension",),
+    "fainting": ("syncope",),
+    "bleeding": ("haemorrhage", "hemorrhage"),
+    "constipation": ("obstipation",),
+    "headache": ("cephalalgia",),
+}
+
+
+def symptom_synonym_candidates(clean_symptom: str) -> tuple[str, ...]:
+    """Return clinical MedDRA/SNOMED synonym phrases for a normalized symptom."""
+    return SYMPTOM_SYNONYMS.get(clean_symptom, ())
+
+
+def classify_pubmed_evidence(pub_types: list[str]) -> tuple[str, bool]:
+    """Map NCBI publication types to an evidence hierarchy tier and retraction flag."""
+    lower = [str(p).strip().lower() for p in pub_types if p]
+    retracted = any(
+        "retracted publication" in p or "retraction of publication" in p for p in lower
+    )
+    if any("meta-analysis" in p or "systematic review" in p for p in lower):
+        return "Meta-Analysis / Systematic Review", retracted
+    if any("randomized controlled trial" in p for p in lower):
+        return "Randomized Controlled Trial", retracted
+    if any("clinical trial" in p for p in lower):
+        return "Clinical Trial", retracted
+    if any("observational study" in p or "cohort" in p or "multicenter study" in p for p in lower):
+        return "Observational / Cohort Study", retracted
+    if any("case reports" in p for p in lower):
+        return "Case Report", retracted
+    if any("review" in p for p in lower):
+        return "Review", retracted
+    return "Journal Article", retracted
+
+
+_CLASS_TERM_ALIASES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("nonsteroidal anti-inflammatory", ("nsaid", "nsaids", "nonsteroidal anti-inflammatory")),
+    ("selective serotonin reuptake inhibitor", ("ssri", "ssris", "serotonergic")),
+    ("serotonin and norepinephrine reuptake inhibitor", ("snri", "snris", "serotonergic")),
+    ("monoamine oxidase inhibitor", ("maoi", "maois", "monoamine oxidase inhibitor")),
+    ("vitamin k antagonist", ("anticoagulant", "anticoagulants", "vitamin k antagonist")),
+    ("factor xa inhibitor", ("anticoagulant", "anticoagulants", "factor xa inhibitor")),
+    ("direct thrombin inhibitor", ("anticoagulant", "anticoagulants")),
+    ("platelet aggregation inhibitor", ("antiplatelet", "antiplatelets")),
+    ("angiotensin converting enzyme inhibitor", ("ace inhibitor", "ace inhibitors")),
+    ("angiotensin receptor blocker", ("arb", "arbs", "angiotensin receptor blocker")),
+    ("beta-adrenergic blocker", ("beta blocker", "beta blockers", "beta-blocker")),
+    ("hmg-coa reductase inhibitor", ("statin", "statins", "hmg-coa reductase inhibitor")),
+    ("proton pump inhibitor", ("proton pump inhibitor", "proton pump inhibitors", "ppi")),
+)
+
+
+def expand_class_terms(drug_classes: Sequence[str]) -> list[str]:
+    """Expand FDA EPC/MOA class strings into concise DDI label-matching terms."""
+    out: list[str] = []
+    for cls_name in drug_classes:
+        norm = " ".join(str(cls_name).lower().split())
+        if not norm:
+            continue
+        if len(norm) >= 4 and norm not in out:
+            out.append(norm)
+        for prefix, aliases in _CLASS_TERM_ALIASES:
+            if prefix in norm:
+                for alias in aliases:
+                    if alias not in out:
+                        out.append(alias)
+    return out

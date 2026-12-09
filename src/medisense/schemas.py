@@ -52,10 +52,27 @@ class NormalizedDrug(BaseModel):
 
 
 class AdverseReactionSignal(BaseModel):
-    """Aggregated MedDRA reaction term and count from OpenFDA FAERS."""
+    """Aggregated MedDRA reaction term, count, and disproportionality stats from FAERS."""
 
     term: str
     report_count: int
+    prr: float | None = None
+    chi2: float | None = None
+    ror: float | None = None
+    ror_ci_low: float | None = None
+    ror_ci_high: float | None = None
+    ic_025: float | None = None
+    is_disproportionality_signal: bool = False
+
+
+class PharmacogenomicGuidance(BaseModel):
+    """Peer-reviewed CPIC pharmacogenomic gene-drug annotation."""
+
+    gene: str
+    cpic_level: str
+    guideline_name: str | None = None
+    guideline_url: str | None = None
+    citations: list[str] = Field(default_factory=list)
 
 
 class SpecialPopulations(BaseModel):
@@ -68,13 +85,14 @@ class SpecialPopulations(BaseModel):
 
 
 class CoMedicationMention(BaseModel):
-    """A co-entered medication named in another drug's FDA label section (keyword match)."""
+    """A co-entered medication or class named in another drug's FDA label section."""
 
     label_drug: str
     mentioned_drug: str
     matched_term: str
     section: Literal["drug_interactions", "contraindications"]
     excerpt: str
+    match_type: Literal["direct", "class"] = "direct"
 
 
 class FDADrugSafetyReport(BaseModel):
@@ -97,6 +115,8 @@ class FDADrugSafetyReport(BaseModel):
     source_urls: list[str] = Field(default_factory=list)
     notes: str | None = None
     co_medication_mentions: list[CoMedicationMention] = Field(default_factory=list)
+    drug_classes: list[str] = Field(default_factory=list)
+    pgx_guidance: list[PharmacogenomicGuidance] = Field(default_factory=list)
     # Full (unclipped) label sections used for co-medication cross-checks; not serialized.
     _label_sections: dict[str, str] = PrivateAttr(default_factory=dict)
 
@@ -110,6 +130,11 @@ class ClinicalTrialSummary(BaseModel):
     phases: list[str] = Field(default_factory=list)
     conditions: list[str] = Field(default_factory=list)
     interventions: list[str] = Field(default_factory=list)
+    study_type: str | None = None
+    sex: str | None = None
+    min_age: str | None = None
+    max_age: str | None = None
+    healthy_volunteers: bool | None = None
     eligibility_excerpt: str | None = None
     locations: list[str] = Field(default_factory=list)
     url: str
@@ -123,6 +148,8 @@ class PubMedArticle(BaseModel):
     journal: str
     pub_date: str
     pub_types: list[str] = Field(default_factory=list)
+    evidence_level: str | None = None
+    is_retracted: bool = False
     authors: list[str] = Field(default_factory=list)
     doi: str | None = None
     abstract: str | None = None

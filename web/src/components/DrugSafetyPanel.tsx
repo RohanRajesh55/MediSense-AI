@@ -69,6 +69,74 @@ function BulletGroup({
   );
 }
 
+function FaersForestPlot({ signals }: { signals: FDADrugSafetyReport["faers_top_reactions"] }) {
+  const plotted = signals.filter(
+    (s) =>
+      typeof s.ror === "number" &&
+      typeof s.ror_ci_low === "number" &&
+      typeof s.ror_ci_high === "number" &&
+      s.ror > 0 &&
+      s.ror_ci_low > 0 &&
+      s.ror_ci_high >= s.ror_ci_low,
+  );
+  if (plotted.length === 0) return null;
+
+  // Log10 scale mapped to x in [12, 188], with dashed null-effect line at ROR = 1.0.
+  const allVals = plotted.flatMap((s) => [s.ror_ci_low as number, s.ror_ci_high as number, 1, 2]);
+  const minLog = Math.min(-0.6, ...allVals.map((v) => Math.log10(v)));
+  const maxLog = Math.max(0.8, ...allVals.map((v) => Math.log10(v)));
+  const span = Math.max(0.5, maxLog - minLog);
+  const toX = (val: number) => 12 + ((Math.log10(Math.max(0.05, val)) - minLog) / span) * 176;
+  const nullX = toX(1);
+  const rowH = 18;
+  const height = plotted.length * rowH + 18;
+
+  return (
+    <div className="mt-3 rounded border border-[#E5E7EB] bg-[#F8F9FA] p-3">
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#4B5563]">
+        <span className="font-semibold uppercase tracking-wide text-[#374151]">
+          Disproportionality Forest Plot (ROR &amp; 95% CI)
+        </span>
+        <span className="font-mono-id">Evans criteria (PRR≥2, χ²≥4, ROR₀₂₅&gt;1)</span>
+      </div>
+      <svg
+        viewBox={`0 0 200 ${height}`}
+        className="block w-full"
+        role="img"
+        aria-label="Reporting Odds Ratio 95% confidence interval forest plot"
+      >
+        <line
+          x1={nullX}
+          y1={4}
+          x2={nullX}
+          y2={height - 14}
+          stroke="#9CA3AF"
+          strokeWidth="1"
+          strokeDasharray="2 2"
+        />
+        <text x={nullX} y={height - 3} fontSize="6" fill="#6B7280" textAnchor="middle">
+          ROR=1
+        </text>
+        {plotted.map((sig, i) => {
+          const y = 11 + i * rowH;
+          const xLow = toX(sig.ror_ci_low as number);
+          const xHigh = toX(sig.ror_ci_high as number);
+          const xMid = toX(sig.ror as number);
+          const color = sig.is_disproportionality_signal ? "#B91C1C" : "#0F766E";
+          return (
+            <g key={sig.term}>
+              <line x1={xLow} y1={y} x2={xHigh} y2={y} stroke={color} strokeWidth="1.5" />
+              <line x1={xLow} y1={y - 3} x2={xLow} y2={y + 3} stroke={color} strokeWidth="1.2" />
+              <line x1={xHigh} y1={y - 3} x2={xHigh} y2={y + 3} stroke={color} strokeWidth="1.2" />
+              <circle cx={xMid} cy={y} r="2.8" fill={color} />
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
+
 function FaersChart({ report }: { report: FDADrugSafetyReport }) {
   const signals = report.faers_top_reactions.slice(0, 6);
   if (signals.length === 0) {
@@ -105,9 +173,25 @@ function FaersChart({ report }: { report: FDADrugSafetyReport }) {
           return (
             <div key={sig.term} className="space-y-1">
               <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
-                <span className="font-medium text-[#1F2937]">{sig.term}</span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-medium text-[#1F2937]">{sig.term}</span>
+                  {sig.is_disproportionality_signal && (
+                    <span className="rounded border border-[#FECACA] bg-[#FEF2F2] px-1.5 py-0.5 text-[10px] font-semibold text-[#B91C1C]">
+                      Signal
+                    </span>
+                  )}
+                </div>
                 <span className="font-mono-id tabular-nums text-[#4B5563]">
                   {sig.report_count.toLocaleString()} ({sharePct}%)
+                  {typeof sig.ror === "number" &&
+                    typeof sig.ror_ci_low === "number" &&
+                    typeof sig.ror_ci_high === "number" && (
+                      <span className="ml-1.5 text-[11px] text-[#6B7280]">
+                        · ROR {sig.ror.toFixed(2)} [{sig.ror_ci_low.toFixed(2)}–
+                        {sig.ror_ci_high.toFixed(2)}]
+                        {typeof sig.prr === "number" ? ` · PRR ${sig.prr.toFixed(2)}` : ""}
+                      </span>
+                    )}
                 </span>
               </div>
               <svg
@@ -116,12 +200,21 @@ function FaersChart({ report }: { report: FDADrugSafetyReport }) {
                 className="block h-2 w-full overflow-hidden rounded-full bg-[#F3F4F6]"
                 aria-hidden="true"
               >
-                <rect x="0" y="0" width={barWidth} height="8" rx="4" fill="#0F766E" />
+                <rect
+                  x="0"
+                  y="0"
+                  width={barWidth}
+                  height="8"
+                  rx="4"
+                  fill={sig.is_disproportionality_signal ? "#B91C1C" : "#0F766E"}
+                />
               </svg>
             </div>
           );
         })}
       </div>
+
+      <FaersForestPlot signals={signals} />
 
       <p className="mt-3 rounded border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs leading-relaxed text-[#B45309]">
         <span className="font-semibold">How to read this chart: </span>
@@ -148,10 +241,18 @@ export function CoMedicationNotice({ report }: { report: FDADrugSafetyReport }) 
       </div>
       <ul className="mt-2 max-w-[68ch] space-y-2 text-sm leading-relaxed text-[#78350F]">
         {mentions.map((m) => (
-          <li key={`${m.mentioned_drug}-${m.section}`}>
+          <li key={`${m.mentioned_drug}-${m.section}-${m.match_type ?? "direct"}`}>
             The FDA label for <span className="font-semibold">{m.label_drug}</span> mentions{" "}
-            <span className="font-semibold">{m.mentioned_drug}</span> in its{" "}
-            {m.section === "drug_interactions" ? "Drug Interactions" : "Contraindications"} section
+            {m.match_type === "class" ? (
+              <>
+                drug class <span className="font-semibold">{m.matched_term}</span> (includes{" "}
+                <span className="font-semibold">{m.mentioned_drug}</span>)
+              </>
+            ) : (
+              <span className="font-semibold">{m.mentioned_drug}</span>
+            )}{" "}
+            in its {m.section === "drug_interactions" ? "Drug Interactions" : "Contraindications"}{" "}
+            section
             {m.excerpt ? (
               <>
                 : <q className="italic">{m.excerpt}</q>
@@ -233,6 +334,11 @@ export function DrugSafetyPanel({ reports }: DrugSafetyPanelProps) {
                 {report.brand_names.length > 0 && (
                   <p className="mt-1 text-xs text-[#6B7280]">
                     Common FDA label brand names: {report.brand_names.slice(0, 4).join(", ")}
+                  </p>
+                )}
+                {(report.drug_classes ?? []).length > 0 && (
+                  <p className="mt-1 text-xs text-[#4B5563]">
+                    FDA Pharmacologic Classes: {(report.drug_classes ?? []).slice(0, 3).join(" · ")}
                   </p>
                 )}
               </div>
@@ -326,6 +432,40 @@ export function DrugSafetyPanel({ reports }: DrugSafetyPanelProps) {
 
               <div className="space-y-3">
                 <FaersChart report={report} />
+                {(report.pgx_guidance ?? []).length > 0 && (
+                  <div className="rounded-md border border-[#E5E7EB] bg-[#F8F9FA] p-3.5 text-xs">
+                    <h4 className="font-semibold uppercase tracking-wide text-[#374151]">
+                      Pharmacogenomics (CPIC Guidelines)
+                    </h4>
+                    <ul className="mt-2 space-y-1.5 text-[#374151]">
+                      {(report.pgx_guidance ?? []).map((g) => (
+                        <li key={`${g.gene}-${g.cpic_level}`} className="flex flex-wrap items-center gap-1.5">
+                          <span className="rounded bg-[#CCFBF1] px-1.5 py-0.5 font-mono-id font-semibold text-[#0F766E]">
+                            {g.gene}
+                          </span>
+                          <span className="rounded border border-[#E5E7EB] bg-[#FFFFFF] px-1.5 py-0.5 font-medium text-[#374151]">
+                            CPIC Level {g.cpic_level}
+                          </span>
+                          {g.guideline_url ? (
+                            <a
+                              href={g.guideline_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-[#0F766E] hover:underline"
+                            >
+                              {g.guideline_name ?? "CPIC / ClinPGx Guideline"}
+                            </a>
+                          ) : (
+                            g.guideline_name && <span>{g.guideline_name}</span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="mt-2 text-[11px] text-[#6B7280]">
+                      Informational guideline pointer only; discuss genetic testing or dosing with a clinician.
+                    </p>
+                  </div>
+                )}
                 {report.source_urls.length > 0 && (
                   <div className="rounded-md border border-[#E5E7EB] bg-[#F8F9FA] px-3.5 py-2.5 text-xs text-[#4B5563]">
                     <span className="font-semibold text-[#374151]">Official FDA &amp; NIH Links: </span>

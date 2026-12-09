@@ -3,6 +3,7 @@
 import os
 
 from medisense.connectors.base import CachedAPIClient
+from medisense.connectors.text_utils import classify_pubmed_evidence
 from medisense.schemas import PubMedArticle, ToolTraceEntry
 
 EUTILS_BASE = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
@@ -110,13 +111,17 @@ class PubMedConnector:
                     doi = str(aid["value"])
                     break
 
+            pub_types = [str(pt) for pt in (item.get("pubtype") or [])]
+            evidence_level, is_retracted = classify_pubmed_evidence(pub_types)
             articles.append(
                 PubMedArticle(
                     pmid=pmid,
                     title=str(item.get("title") or f"PubMed Article {pmid}").rstrip("."),
                     journal=str(item.get("fulljournalname") or item.get("source") or "Unknown"),
                     pub_date=str(item.get("pubdate") or "Unknown"),
-                    pub_types=[str(pt) for pt in (item.get("pubtype") or [])],
+                    pub_types=pub_types,
+                    evidence_level=evidence_level,
+                    is_retracted=is_retracted,
                     authors=authors,
                     doi=doi,
                     url=f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/",

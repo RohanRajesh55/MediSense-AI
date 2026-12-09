@@ -125,8 +125,20 @@ function buildQuestions(
     }
     for (const m of r.co_medication_mentions ?? []) {
       const section = m.section === "drug_interactions" ? "Drug Interactions" : "Contraindications";
+      if (m.match_type === "class") {
+        questions.push(
+          `The FDA label for ${m.label_drug} warns about the drug class '${m.matched_term}' (which includes ${m.mentioned_drug}) in its ${section} section. Is any dose adjustment or monitoring needed? (Please check with my pharmacist too.)`,
+        );
+      } else {
+        questions.push(
+          `The FDA label for ${m.label_drug} mentions ${m.mentioned_drug} in its ${section} section. Is it appropriate for me to take them together, and is any monitoring or dose change needed? (Please check with my pharmacist too.)`,
+        );
+      }
+    }
+    if ((r.pgx_guidance ?? []).length > 0) {
+      const genes = [...new Set((r.pgx_guidance ?? []).map((g) => g.gene))].join(", ");
       questions.push(
-        `The FDA label for ${m.label_drug} mentions ${m.mentioned_drug} in its ${section} section. Is it appropriate for me to take them together, and is any monitoring or dose change needed? (Please check with my pharmacist too.)`,
+        `CPIC pharmacogenomic guidelines cover ${label} (${genes}). Would any prior genetic testing or dosing guidance apply to me?`,
       );
     }
     if (r.symptom_label_matches.length > 0) {
@@ -166,7 +178,7 @@ export default {
 
     try {
       if (request.method === "GET" && pathname === "/healthz") {
-        return json({ status: "ok", version: "2.0.0" }, 200, requestId);
+        return json({ status: "ok", version: "2.1.0" }, 200, requestId);
       }
 
       if (request.method === "GET" && (pathname === "/readyz" || pathname === "/api/v1/health")) {
@@ -177,14 +189,14 @@ export default {
           return json(
             {
               status: "ok",
-              version: "2.0.0",
+              version: "2.1.0",
               cache: { active_entries: Number(cacheCount?.cnt ?? 0) },
             },
             200,
             requestId,
           );
         } catch {
-          return json({ status: "ok", version: "2.0.0", cache: { active_entries: 0 } }, 200, requestId);
+          return json({ status: "ok", version: "2.1.0", cache: { active_entries: 0 } }, 200, requestId);
         }
       }
 
@@ -311,7 +323,9 @@ export default {
           });
 
           const upstreamError = traces.some(
-            (t) => (t.tool.startsWith("rxnorm") || t.tool.startsWith("openfda")) && t.status === "error",
+            (t) =>
+              (t.tool.startsWith("rxnorm") || t.tool === "openfda_label" || t.tool === "openfda_faers") &&
+              t.status === "error",
           );
           if (failedMeds.length > 0 && reports.length === 0) {
             sourceStatuses.push({
@@ -482,6 +496,11 @@ export default {
             ...reports
               .map((r) => (r.normalized.rxcui ? `RxCUI:${r.normalized.rxcui}` : null))
               .filter((x): x is string => Boolean(x)),
+            ...reports.flatMap((r) =>
+              (r.pgx_guidance ?? []).flatMap((g) =>
+                g.citations.filter((c) => /^\d+$/.test(c)).map((c) => `PMID:${c}`),
+              ),
+            ),
             ...trialsSettled.status === "fulfilled"
               ? trialList.map((t) => t.nct_id)
               : [],

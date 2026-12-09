@@ -1,10 +1,17 @@
 """OpenFDA Drug Labeling and FAERS Adverse Event API connector."""
 
+import asyncio
 import html
 import re
 
 from medisense.connectors.base import CachedAPIClient
-from medisense.connectors.text_utils import LABEL_SECTIONS, clean_label_text, split_ingredients
+from medisense.connectors.text_utils import (
+    LABEL_SECTIONS,
+    clean_label_text,
+    split_ingredients,
+    symptom_synonym_candidates,
+)
+from medisense.safety.faers_signals import compute_disproportionality
 from medisense.schemas import (
     AdverseReactionSignal,
     FDADrugSafetyReport,
@@ -253,13 +260,26 @@ def _match_symptoms_against_text(
             for f in faers_names
             if f
         )
+        matched_syn: str | None = None
+        if not in_label and not in_faers:
+            for syn in symptom_synonym_candidates(clean):
+                syn_label = _contains_word_phrase(combined_label, syn)
+                syn_faers = any(
+                    _contains_word_phrase(f, syn) or _contains_word_phrase(syn, f)
+                    for f in faers_names
+                    if f
+                )
+                if syn_label or syn_faers:
+                    in_label, in_faers, matched_syn = syn_label, syn_faers, syn
+                    break
         if in_label or in_faers:
             sources: list[str] = []
             if in_label:
                 sources.append("FDA label")
             if in_faers:
                 sources.append("FAERS")
-            matched.append(f"{clean} ({' & '.join(sources)})")
+            via = f" [via {matched_syn}]" if matched_syn else ""
+            matched.append(f"{clean}{via} ({' & '.join(sources)})")
     return matched
 
 
@@ -336,6 +356,9 @@ class OpenFDAConnector:
                         AdverseReactionSignal(term=str(term), report_count=int(count))
                     )
 
+            if faers_signals:
+                await self._enrich_disproportionality(faers_search, faers_signals, traces)
+
         if label_record is None:
             symptom_hits = _match_symptoms_against_text(symptoms or [], [], faers_signals)
             return (
@@ -411,3 +434,74 @@ class OpenFDAConnector:
             section: clean_label_text(label_record.get(section)) for section in LABEL_SECTIONS
         }
         return report, traces
+
+    async def _enrich_disproportionality(
+        self,
+        faers_search: str,
+        signals: list[AdverseReactionSignal],
+        traces: list[ToolTraceEntry],
+    ) -> None:
+        """Populate PRR, chi2, ROR (95% CI), and IC025 when FAERS marginals are available."""
+        drug_meta_task = self._client.get_json(
+            "openfda.faers_drug_total",
+            f"{OPENFDA_BASE}/event.json",
+            params={"search": faers_search, "limit": 1},
+            ttl_seconds=86400,
+            tool_name="openfda_faers_stats",
+        )
+        global_meta_task = self._client.get_json(
+            "openfda.faers_global_total",
+            f"{OPENFDA_BASE}/event.json",
+            params={"limit": 1},
+            ttl_seconds=604800,
+            tool_name="openfda_faers_stats",
+        )
+        bg_counts_task = self._client.get_json(
+            "openfda.faers_reaction_bg",
+            f"{OPENFDA_BASE}/event.json",
+            params={"count": "patient.reaction.reactionmeddrapt.exact", "limit": 1000},
+            ttl_seconds=604800,
+            tool_name="openfda_faers_stats",
+        )
+        outcomes = await asyncio.gather(
+            drug_meta_task, global_meta_task, bg_counts_task, return_exceptions=True
+        )
+        parsed: list[tuple[dict | None, ToolTraceEntry | None]] = []
+        for item in outcomes:
+            if isinstance(item, BaseException):
+                parsed.append((None, None))
+            else:
+                data, trace = item
+                traces.append(trace)
+                parsed.append((data, trace))
+
+        drug_data, global_data, bg_data = (p[0] for p in parsed)
+        drug_total = int(((drug_data or {}).get("meta") or {}).get("results", {}).get("total") or 0)
+        faers_total = int(
+            ((global_data or {}).get("meta") or {}).get("results", {}).get("total") or 0
+        )
+        if drug_total <= 0 or faers_total <= drug_total:
+            return
+
+        bg_map: dict[str, int] = {}
+        for row in (bg_data or {}).get("results") or []:
+            term = row.get("term")
+            count = row.get("count")
+            if term and count is not None:
+                bg_map[str(term).upper()] = int(count)
+        if not bg_map:
+            return
+
+        for sig in signals:
+            event_total = bg_map.get(sig.term.upper(), 0)
+            stats = compute_disproportionality(
+                sig.report_count, drug_total, event_total, faers_total
+            )
+            if stats is not None:
+                sig.prr = float(stats["prr"])
+                sig.chi2 = float(stats["chi2"])
+                sig.ror = float(stats["ror"])
+                sig.ror_ci_low = float(stats["ror_ci_low"])
+                sig.ror_ci_high = float(stats["ror_ci_high"])
+                sig.ic_025 = float(stats["ic_025"])
+                sig.is_disproportionality_signal = bool(stats["is_disproportionality_signal"])

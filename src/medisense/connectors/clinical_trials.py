@@ -72,10 +72,11 @@ class ClinicalTrialsConnector:
             fb_studies = (fb_data or {}).get("studies") or []
             if fb_trace.status != "error":
                 data, trace, studies = fb_data, fb_trace, fb_studies
-                trace.detail = (
-                    "No recruiting studies found; showing active (not recruiting) "
-                    "and completed studies."
-                )
+                if studies:
+                    trace.detail = (
+                        "No recruiting studies found; showing active (not recruiting) "
+                        "and completed studies."
+                    )
         if not studies and trace.status == "ok":
             trace.status = "empty"
 
@@ -111,6 +112,11 @@ class ClinicalTrialsConnector:
                 if label:
                     locations.append(label)
 
+            study_type = design.get("studyType")
+            sex = elig.get("sex")
+            min_age = elig.get("minimumAge")
+            max_age = elig.get("maximumAge")
+            hv = elig.get("healthyVolunteers")
             parsed.append(
                 ClinicalTrialSummary(
                     nct_id=nct_id,
@@ -119,6 +125,11 @@ class ClinicalTrialsConnector:
                     phases=phases,
                     conditions=conditions,
                     interventions=interventions,
+                    study_type=str(study_type) if study_type else None,
+                    sex=str(sex) if sex else None,
+                    min_age=str(min_age) if min_age else None,
+                    max_age=str(max_age) if max_age else None,
+                    healthy_volunteers=bool(hv) if hv is not None else None,
                     eligibility_excerpt=_clip(elig.get("eligibilityCriteria")),
                     locations=locations,
                     url=f"https://clinicaltrials.gov/study/{nct_id}",

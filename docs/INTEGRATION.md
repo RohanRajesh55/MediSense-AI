@@ -47,7 +47,7 @@ Both `web/worker/index.ts` and `src/medisense/api.py` expose identical JSON rout
 
 ### Endpoints
 
-- `GET /healthz` — Liveness probe (`{"status": "ok", "version": "2.0.0"}`)
+- `GET /healthz` — Liveness probe (`{"status": "ok", "version": "2.1.0"}`)
 - `GET /readyz` — Readiness probe (verifies storage/cache availability)
 - `POST /api/v1/red-flags` — Deterministic red-flag screening
 - `POST /api/v1/evidence-brief` — Full evidence brief with `source_statuses` fault isolation
@@ -81,7 +81,7 @@ curl -X POST http://127.0.0.1:8000/api/v1/evidence-brief \
 
 ## 3. Portable Zero-Dependency `SKILL.md` CLI
 
-Install directly from **[Agensi (`medisense-evidence-brief`)](https://www.agensi.io/skills/medisense-evidence-brief)** or download the standalone archive from the **[v2.0.0 Release](https://github.com/RohanRajesh55/MediSense-AI/releases/tag/v2.0.0)**.
+Install directly from **[Agensi (`medisense-evidence-brief`)](https://www.agensi.io/skills/medisense-evidence-brief)** or download the standalone archive from the **[v2.1.0 Release](https://github.com/RohanRajesh55/MediSense-AI/releases/tag/v2.1.0)**.
 
 For restricted sandboxes or Agensi.io uploads where `pip install` is unavailable, `skills/medisense-evidence-brief/scripts/medisense_lite.py` uses Python 3.10+ standard library only (`urllib`, `sqlite3`, `json`, `re`):
 

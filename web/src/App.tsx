@@ -6,7 +6,7 @@ import { EmergencyGuideView } from "./components/EmergencyGuideView";
 import { GuideView } from "./components/GuideView";
 import { HomeView } from "./components/HomeView";
 import { LegalViews } from "./components/LegalViews";
-import { downloadBriefMarkdown } from "./utils/briefExport";
+import { downloadBriefJson, downloadBriefMarkdown } from "./utils/briefExport";
 import type {
   CitationCheckResult,
   EvalSummary,
@@ -207,6 +207,8 @@ export function App() {
   const [verifyOut, setVerifyOut] = useState<CitationCheckResult | null>(null);
   const [verifying, setVerifying] = useState(false);
   const [recentHistory, setRecentHistory] = useState<LocalBriefEntry[]>(() => loadLocalHistory());
+  const [trialFilter, setTrialFilter] = useState<"all" | "recruiting" | "adults">("all");
+  const [pubmedHighEvidenceOnly, setPubmedHighEvidenceOnly] = useState(false);
 
   const activeAbortRef = useRef<AbortController | null>(null);
 
@@ -700,6 +702,13 @@ export function App() {
                   </button>
                   <button
                     type="button"
+                    onClick={() => downloadBriefJson(brief)}
+                    className="rounded-md border border-[#E5E7EB] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#374151] hover:bg-[#F3F4F6]"
+                  >
+                    Export JSON (.json)
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => window.print()}
                     className="rounded-md border border-[#E5E7EB] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#0F766E] hover:bg-[#F0FDFA]"
                   >
@@ -833,7 +842,15 @@ export function App() {
                       <DrugSafetyPanel reports={brief.drug_safety_reports} />
                     )}
 
-                    {evidenceTab === "trials" && (
+                    {evidenceTab === "trials" && (() => {
+                      const filteredTrials = brief.clinical_trials.filter((t) => {
+                        if (trialFilter === "recruiting") return t.status === "RECRUITING";
+                        if (trialFilter === "adults") {
+                          return !t.min_age || /\b(18|19|2\d|3\d|4\d|5\d|6\d)\b/.test(t.min_age);
+                        }
+                        return true;
+                      });
+                      return (
                       <div>
                         {brief.clinical_trials.length === 0 ? (
                           <p className="text-sm text-[#4B5563]">
@@ -841,15 +858,48 @@ export function App() {
                           </p>
                         ) : (
                           <>
-                            {brief.clinical_trials.every((t) => t.status !== "RECRUITING") && (
-                              <p className="mb-3 text-xs text-[#4B5563]">
-                                No recruiting studies were found, so active (not recruiting) and
-                                completed studies are shown instead.
+                            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                              {brief.clinical_trials.every((t) => t.status !== "RECRUITING") ? (
+                                <p className="text-xs text-[#4B5563]">
+                                  No recruiting studies were found, so active (not recruiting) and
+                                  completed studies are shown instead.
+                                </p>
+                              ) : (
+                                <span className="text-xs text-[#6B7280]">
+                                  Showing {filteredTrials.length} of {brief.clinical_trials.length} studies
+                                </span>
+                              )}
+                              <div className="flex flex-wrap gap-1.5 text-xs">
+                                {(
+                                  [
+                                    ["all", "All"],
+                                    ["recruiting", "Recruiting only"],
+                                    ["adults", "Adults (18+)"],
+                                  ] as const
+                                ).map(([fid, label]) => (
+                                  <button
+                                    key={fid}
+                                    type="button"
+                                    onClick={() => setTrialFilter(fid)}
+                                    className={`rounded border px-2 py-0.5 font-medium ${
+                                      trialFilter === fid
+                                        ? "border-[#0F766E] bg-[#F0FDFA] text-[#0F766E]"
+                                        : "border-[#E5E7EB] bg-[#FFFFFF] text-[#4B5563] hover:text-[#111827]"
+                                    }`}
+                                  >
+                                    {label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                            {filteredTrials.length === 0 && (
+                              <p className="text-xs text-[#4B5563]">
+                                No studies matched the selected eligibility filter.
                               </p>
                             )}
                             {/* Mobile stacked trial cards */}
                             <div className="space-y-3 md:hidden">
-                              {brief.clinical_trials.map((trial) => (
+                              {filteredTrials.map((trial) => (
                                 <div
                                   key={trial.nct_id}
                                   className="rounded-md border border-[#E5E7EB] bg-[#F8F9FA] p-3.5 text-xs"
@@ -874,6 +924,25 @@ export function App() {
                                   <div className="mt-2 text-sm font-medium text-[#111827]">
                                     {trial.title}
                                   </div>
+                                  {(trial.sex || trial.min_age || trial.study_type) && (
+                                    <div className="mt-1 flex flex-wrap gap-1.5 text-[11px] text-[#374151]">
+                                      {trial.study_type && (
+                                        <span className="rounded bg-[#FFFFFF] px-1.5 py-0.5 ring-1 ring-[#E5E7EB]">
+                                          {trial.study_type}
+                                        </span>
+                                      )}
+                                      {trial.sex && (
+                                        <span className="rounded bg-[#FFFFFF] px-1.5 py-0.5 ring-1 ring-[#E5E7EB]">
+                                          Sex: {trial.sex}
+                                        </span>
+                                      )}
+                                      {(trial.min_age || trial.max_age) && (
+                                        <span className="rounded bg-[#FFFFFF] px-1.5 py-0.5 ring-1 ring-[#E5E7EB]">
+                                          Ages: {trial.min_age ?? "Any"}–{trial.max_age ?? "Any"}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
                                   {trial.eligibility_excerpt && (
                                     <p className="mt-1 leading-relaxed text-[#4B5563]">
                                       {trial.eligibility_excerpt}
@@ -900,7 +969,7 @@ export function App() {
                                   </tr>
                                 </thead>
                                 <tbody className="divide-y divide-[#E5E7EB]">
-                                  {brief.clinical_trials.map((trial) => (
+                                  {filteredTrials.map((trial) => (
                                     <tr key={trial.nct_id} className="align-top">
                                       <td className="py-3 pr-4 whitespace-nowrap">
                                         <a
@@ -917,6 +986,25 @@ export function App() {
                                         <div className="max-w-[65ch] font-medium text-[#111827]">
                                           {trial.title}
                                         </div>
+                                        {(trial.sex || trial.min_age || trial.study_type) && (
+                                          <div className="mt-1 flex flex-wrap gap-1.5 text-[11px] text-[#374151]">
+                                            {trial.study_type && (
+                                              <span className="rounded bg-[#F3F4F6] px-1.5 py-0.5">
+                                                {trial.study_type}
+                                              </span>
+                                            )}
+                                            {trial.sex && (
+                                              <span className="rounded bg-[#F3F4F6] px-1.5 py-0.5">
+                                                Sex: {trial.sex}
+                                              </span>
+                                            )}
+                                            {(trial.min_age || trial.max_age) && (
+                                              <span className="rounded bg-[#F3F4F6] px-1.5 py-0.5">
+                                                Ages: {trial.min_age ?? "Any"}–{trial.max_age ?? "Any"}
+                                              </span>
+                                            )}
+                                          </div>
+                                        )}
                                         {trial.eligibility_excerpt && (
                                           <p className="mt-1 max-w-[65ch] text-xs leading-relaxed text-[#4B5563]">
                                             {trial.eligibility_excerpt}
@@ -944,33 +1032,77 @@ export function App() {
                           </>
                         )}
                       </div>
-                    )}
+                      );
+                    })()}
 
-                    {evidenceTab === "pubmed" && (
+                    {evidenceTab === "pubmed" && (() => {
+                      const highLevels = new Set([
+                        "Meta-Analysis / Systematic Review",
+                        "Randomized Controlled Trial",
+                        "Clinical Trial",
+                      ]);
+                      const visibleArticles = pubmedHighEvidenceOnly
+                        ? brief.pubmed_articles.filter((a) => highLevels.has(a.evidence_level ?? ""))
+                        : brief.pubmed_articles;
+                      return (
                       <div>
                         {brief.pubmed_articles.length === 0 ? (
                           <p className="text-sm text-[#4B5563]">
                             No PubMed articles matched this query.
                           </p>
                         ) : (
-                          <ul className="divide-y divide-[#E5E7EB]">
-                            {brief.pubmed_articles.map((article) => (
-                              <li key={article.pmid} className="py-3.5 first:pt-0 last:pb-0">
-                                <div className="flex flex-wrap items-center gap-2 text-xs">
-                                  <a
-                                    href={article.url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 rounded bg-[#F3F4F6] px-2 py-0.5 font-mono-id font-semibold text-[#0F766E] hover:underline"
-                                  >
-                                    PMID:{article.pmid}
-                                    <IconExternal />
-                                  </a>
-                                  <span className="font-medium text-[#4B5563]">
-                                    {article.journal}
-                                  </span>
-                                  <span className="text-[#6B7280]">· {article.pub_date}</span>
-                                </div>
+                          <>
+                            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                              <span className="text-[#6B7280]">
+                                Showing {visibleArticles.length} of {brief.pubmed_articles.length} citations
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setPubmedHighEvidenceOnly((v) => !v)}
+                                className={`rounded border px-2 py-0.5 font-medium ${
+                                  pubmedHighEvidenceOnly
+                                    ? "border-[#0F766E] bg-[#F0FDFA] text-[#0F766E]"
+                                    : "border-[#E5E7EB] bg-[#FFFFFF] text-[#4B5563] hover:text-[#111827]"
+                                }`}
+                              >
+                                {pubmedHighEvidenceOnly
+                                  ? "Showing Reviews & Trials only"
+                                  : "Filter: Reviews & Trials only"}
+                              </button>
+                            </div>
+                            {visibleArticles.length === 0 ? (
+                              <p className="text-xs text-[#4B5563]">
+                                No systematic reviews or clinical trials matched in this set.
+                              </p>
+                            ) : (
+                            <ul className="divide-y divide-[#E5E7EB]">
+                              {visibleArticles.map((article) => (
+                                <li key={article.pmid} className="py-3.5 first:pt-0 last:pb-0">
+                                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                                    <a
+                                      href={article.url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1 rounded bg-[#F3F4F6] px-2 py-0.5 font-mono-id font-semibold text-[#0F766E] hover:underline"
+                                    >
+                                      PMID:{article.pmid}
+                                      <IconExternal />
+                                    </a>
+                                    {article.is_retracted && (
+                                      <span className="rounded border border-[#FECACA] bg-[#FEF2F2] px-2 py-0.5 font-semibold text-[#B91C1C]">
+                                        RETRACTED
+                                      </span>
+                                    )}
+                                    {article.evidence_level && (
+                                      <span className="rounded border border-[#E5E7EB] bg-[#F8F9FA] px-2 py-0.5 font-medium text-[#374151]">
+                                        {article.evidence_level}
+                                      </span>
+                                    )}
+                                    <span className="font-medium text-[#4B5563]">
+                                      {article.journal}
+                                    </span>
+                                    <span className="text-[#6B7280]">· {article.pub_date}</span>
+                                  </div>
                                 <h3 className="mt-1.5 max-w-[68ch] text-sm font-medium text-[#111827]">
                                   {article.title}
                                 </h3>
@@ -1011,12 +1143,15 @@ export function App() {
                                     )}
                                   </div>
                                 </details>
-                              </li>
-                            ))}
-                          </ul>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </>
                         )}
                       </div>
-                    )}
+                      );
+                    })()}
                   </div>
                 </section>
 

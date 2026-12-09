@@ -472,3 +472,76 @@ def test_lite_verify_citations_accepts_stdin_and_inline_text() -> None:
     )
     assert inline.returncode == 1
     assert json.loads(inline.stdout)["unverified_ids"] == ["PMID:99999999"]
+
+
+def test_lite_research_features_parity(monkeypatch) -> None:
+    """Verify FAERS stats, PubMed grading, MedDRA synonyms & RxClass/CPIC in lite CLI."""
+    from medisense.connectors.text_utils import classify_pubmed_evidence as core_classify
+    from medisense.safety.faers_signals import compute_disproportionality as core_disprop
+
+    lite = _load_lite()
+    core_res = core_disprop(4200, 200000, 45000, 20000000)
+    lite_res = lite.compute_disproportionality(4200, 200000, 45000, 20000000)
+    assert core_res is not None and lite_res is not None
+    assert lite_res == core_res
+
+    for ptypes in (
+        ["Meta-Analysis"],
+        ["Randomized Controlled Trial", "Retracted Publication"],
+        ["Case Reports"],
+        [],
+    ):
+        assert lite.classify_pubmed_evidence(ptypes) == core_classify(ptypes)
+
+    matches = lite._match_symptoms_against_text(
+        ["heartburn", "emesis", "ankle sprain"],
+        ["Common events: dyspepsia."],
+        [{"term": "VOMITING", "count": 500}],
+    )
+    assert matches == ["heartburn [via dyspepsia] (FDA label)", "emesis [via vomiting] (FAERS)"]
+
+    def fake_get(url, params=None, cache=None):
+        p = params or {}
+        if url.endswith("/rxclass/class/byRxcui.json"):
+            return {
+                "rxclassDrugInfoList": {
+                    "rxclassDrugInfo": [
+                        {
+                            "rxclassMinConceptItem": {
+                                "className": "Nonsteroidal Anti-inflammatory Drug [EPC]",
+                                "classType": "EPC",
+                            }
+                        }
+                    ]
+                }
+            }
+        if url.endswith("/v1/pair"):
+            return [
+                {
+                    "genesymbol": "CYP2C9",
+                    "cpiclevel": "A",
+                    "citations": ["28198005"],
+                    "guideline": {"name": "Warfarin CPIC", "url": "https://cpicpgx.org"},
+                }
+            ]
+        if url.endswith("/drug/label.json"):
+            return {"results": [{"adverse_reactions": ["Nausea and dyspepsia."]}]}
+        if url.endswith("/drug/event.json"):
+            if not p.get("search") and not p.get("count"):
+                return {"meta": {"results": {"total": 20000000}}, "results": [{}]}
+            if not p.get("search") and p.get("count"):
+                return {"results": [{"term": "NAUSEA", "count": 400000}]}
+            if p.get("search") and not p.get("count"):
+                return {"meta": {"results": {"total": 200000}}, "results": [{}]}
+            return {"results": [{"term": "NAUSEA", "count": 4200}]}
+        return None
+
+    monkeypatch.setattr(
+        lite, "_normalize_drug", lambda med, cache: {"ingredient": "ibuprofen", "rxcui": "5640"}
+    )
+    monkeypatch.setattr(lite, "_http_get_json", fake_get)
+    report = lite._drug_safety("ibuprofen", ["heartburn"], None)
+    assert "Nonsteroidal Anti-inflammatory Drug [EPC]" in report["drug_classes"]
+    assert report["pgx_guidance"][0]["gene"] == "CYP2C9"
+    assert report["faers_top_reactions"][0]["prr"] is not None
+

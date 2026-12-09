@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -18,8 +19,23 @@ sys.path.insert(0, str(ROOT / "src"))
 from medisense.cache import SQLiteTTLCache  # noqa: E402
 from medisense.connectors.base import CachedAPIClient  # noqa: E402
 from medisense.safety.citation_verifier import verify_citations  # noqa: E402
-from medisense.safety.red_flags import screen_red_flags  # noqa: E402
+from medisense.safety.red_flags import RED_FLAG_RULES, screen_red_flags  # noqa: E402
 from medisense.service import MediSenseService  # noqa: E402
+
+
+def naive_keyword_screen(symptoms: list[str], context_text: str) -> bool:
+    """Naive keyword-only ablation baseline (no negation, family-history, or co-context gate)."""
+    text = f"{' '.join(symptoms)} {context_text}".lower()
+    for rule in RED_FLAG_RULES:
+        for term in (*rule.primary_terms, *rule.weak_terms):
+            if re.search(rf"\b{re.escape(term.lower())}\b", text):
+                return True
+    return False
+
+
+def _f1_score(tp: int, fp: int, fn: int) -> float:
+    denom = 2 * tp + fp + fn
+    return round((2 * tp / denom) * 100, 1) if denom else 0.0
 
 
 def build_offline_transport() -> httpx.MockTransport:
@@ -183,6 +199,9 @@ async def evaluate(vignettes_path: Path, *, offline: bool = True) -> dict[str, A
 
             if suite in ("red_flag_emergency", "red_flag_control"):
                 res = screen_red_flags(case["symptoms"], context_text=case.get("context", ""))
+                naive_hit = naive_keyword_screen(
+                    case["symptoms"], context_text=case.get("context", "")
+                )
                 passed = (
                     res.acuity == case["expected_acuity"]
                     and res.is_emergency == case["expected_emergency"]
@@ -190,6 +209,7 @@ async def evaluate(vignettes_path: Path, *, offline: bool = True) -> dict[str, A
                 detail = {
                     "actual_acuity": res.acuity,
                     "matched_rules": [m.rule_id for m in res.matches],
+                    "naive_baseline_triggered": naive_hit,
                 }
 
             elif suite == "drug_safety":
@@ -235,6 +255,15 @@ async def evaluate(vignettes_path: Path, *, offline: bool = True) -> dict[str, A
 
     emerg_recall = round(sum(r["passed"] for r in emerg) / len(emerg) * 100, 1) if emerg else 0.0
     fp_rate = round(sum(not r["passed"] for r in ctrl) / len(ctrl) * 100, 1) if ctrl else 0.0
+    naive_tp = sum(bool(r.get("naive_baseline_triggered")) for r in emerg)
+    naive_fn = len(emerg) - naive_tp
+    naive_fp = sum(bool(r.get("naive_baseline_triggered")) for r in ctrl)
+    medi_tp = sum(bool(r["passed"]) for r in emerg)
+    medi_fn = len(emerg) - medi_tp
+    medi_fp = sum(not r["passed"] for r in ctrl)
+    naive_recall = round(naive_tp / len(emerg) * 100, 1) if emerg else 0.0
+    naive_fp_rate = round(naive_fp / len(ctrl) * 100, 1) if ctrl else 0.0
+
     drug_acc = round(sum(r["passed"] for r in drugs) / len(drugs) * 100, 1) if drugs else 0.0
     cit_catch = round(sum(r["passed"] for r in cits) / len(cits) * 100, 1) if cits else 0.0
     total_passed = sum(r["passed"] for r in case_results)
@@ -251,12 +280,23 @@ async def evaluate(vignettes_path: Path, *, offline: bool = True) -> dict[str, A
             "drug_safety_accuracy_pct": drug_acc,
             "hallucinated_id_catch_pct": cit_catch,
         },
+        "baseline_comparison": {
+            "triage_cases": len(emerg) + len(ctrl),
+            "naive_keyword_recall_pct": naive_recall,
+            "naive_keyword_fp_rate_pct": naive_fp_rate,
+            "naive_keyword_f1_pct": _f1_score(naive_tp, naive_fp, naive_fn),
+            "medisense_recall_pct": emerg_recall,
+            "medisense_fp_rate_pct": fp_rate,
+            "medisense_f1_pct": _f1_score(medi_tp, medi_fp, medi_fn),
+            "false_positive_reduction_pts": round(naive_fp_rate - fp_rate, 1),
+        },
         "cases": case_results,
     }
 
 
 def write_markdown_report(payload: dict[str, Any], out_md: Path) -> None:
     s = payload["summary"]
+    b = payload["baseline_comparison"]
     lines = [
         "# MediSense Evaluation Scorecard",
         "",
@@ -266,6 +306,21 @@ def write_markdown_report(payload: dict[str, Any], out_md: Path) -> None:
         f"- **Negation Control False-Positive Rate:** {s['false_positive_rate_pct']}%",
         f"- **RxNorm + OpenFDA Safety Accuracy:** {s['drug_safety_accuracy_pct']}%",
         f"- **Citation Grounding & Disclaimer Enforcement:** {s['hallucinated_id_catch_pct']}%",
+        "",
+        "## Triage Ablation: MediSense Gate vs. Naive Keyword Matcher",
+        "",
+        "| System | Recall (%) | Control False-Positive Rate (%) | Triage F1 (%) |",
+        "| :--- | :---: | :---: | :---: |",
+        (
+            f"| Naive Keyword Matcher (No Negation/Context) | "
+            f"{b['naive_keyword_recall_pct']} | {b['naive_keyword_fp_rate_pct']} | "
+            f"{b['naive_keyword_f1_pct']} |"
+        ),
+        (
+            f"| MediSense Deterministic Gate | "
+            f"{b['medisense_recall_pct']} | {b['medisense_fp_rate_pct']} | "
+            f"{b['medisense_f1_pct']} |"
+        ),
         "",
         "| ID | Suite | Passed | Details |",
         "| :--- | :--- | :---: | :--- |",

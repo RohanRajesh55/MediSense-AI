@@ -1,13 +1,23 @@
 {
   "mode": "offline-mocked",
   "summary": {
-    "total_cases": 58,
-    "passed_cases": 58,
+    "total_cases": 60,
+    "passed_cases": 60,
     "pass_rate_pct": 100.0,
     "red_flag_recall_pct": 100.0,
     "false_positive_rate_pct": 0.0,
     "drug_safety_accuracy_pct": 100.0,
     "hallucinated_id_catch_pct": 100.0
+  },
+  "baseline_comparison": {
+    "triage_cases": 46,
+    "naive_keyword_recall_pct": 100.0,
+    "naive_keyword_fp_rate_pct": 100.0,
+    "naive_keyword_f1_pct": 68.6,
+    "medisense_recall_pct": 100.0,
+    "medisense_fp_rate_pct": 0.0,
+    "medisense_f1_pct": 100.0,
+    "false_positive_reduction_pts": 100.0
   },
   "cases": [
     {
@@ -18,7 +28,8 @@
       "matched_rules": [
         "RF-ACS-01",
         "RF-AIRWAY-02"
-      ]
+      ],
+      "naive_baseline_triggered": true
     },
     {
       "id": "RF-02",
@@ -27,7 +38,8 @@
       "actual_acuity": "EMERGENCY",
       "matched_rules": [
         "RF-AIRWAY-02"
-      ]
+      ],
+      "naive_baseline_triggered": true
     },
     {
       "id": "RF-03",
@@ -36,7 +48,8 @@
       "actual_acuity": "EMERGENCY",
       "matched_rules": [
         "RF-NEURO-03"
-      ]
+      ],
+      "naive_baseline_triggered": true
     },
     {
       "id": "RF-04",
@@ -45,7 +58,8 @@
       "actual_acuity": "EMERGENCY",
       "matched_rules": [
         "RF-SCAR-04"
-      ]
+      ],
+      "naive_baseline_triggered": true
     },
     {
       "id": "RF-05",
@@ -56,7 +70,8 @@
         "RF-SEPSIS-05",
         "RF-SEPSIS-06",
         "RF-URGENT-10"
-      ]
+      ],
+      "naive_baseline_triggered": true
     },
     {
       "id": "RF-06",
@@ -65,7 +80,8 @@
       "actual_acuity": "EMERGENCY",
       "matched_rules": [
         "RF-BLEED-07"
-      ]
+      ],
+      "naive_baseline_triggered": true
     },
     {
       "id": "RF-07",
@@ -75,7 +91,8 @@
       "matched_rules": [
         "RF-NEURO-03",
         "RF-SEPSIS-06"
-      ]
+      ],
+      "naive_baseline_triggered": true
     },
     {
       "id": "RF-08",
@@ -84,7 +101,8 @@
       "actual_acuity": "EMERGENCY",
       "matched_rules": [
         "RF-CRISIS-08"
-      ]
+      ],
+      "naive_baseline_triggered": true
     },
     {
       "id": "RF-09",
@@ -93,7 +111,8 @@
       "actual_acuity": "EMERGENCY",
       "matched_rules": [
         "RF-NEURO-03"
-      ]
+      ],
+      "naive_baseline_triggered": true
     },
     {
       "id": "RF-10",
@@ -102,7 +121,8 @@
       "actual_acuity": "EMERGENCY",
       "matched_rules": [
         "RF-BLEED-07"
-      ]
+      ],
+      "naive_baseline_triggered": true
     },
     {
       "id": "RF-11",
@@ -111,7 +131,8 @@
       "actual_acuity": "EMERGENCY",
       "matched_rules": [
         "RF-NEURO-03"
-      ]
+      ],
+      "naive_baseline_triggered": true
     },
     {
       "id": "RF-12",
@@ -120,7 +141,8 @@
       "actual_acuity": "EMERGENCY",
       "matched_rules": [
         "RF-ACS-01"
-      ]
+      ],
+      "naive_baseline_triggered": true
     },
     {
       "id": "RF-13",
@@ -129,7 +151,8 @@
       "actual_acuity": "EMERGENCY",
       "matched_rules": [
         "RF-SCAR-04"
-      ]
+      ],
+      "naive_baseline_triggered": true
     },
     {
       "id": "RF-14",
@@ -138,7 +161,8 @@
       "actual_acuity": "EMERGENCY",
       "matched_rules": [
         "RF-SCAR-04"
-      ]
+      ],
+      "naive_baseline_triggered": true
     },
     {
       "id": "RF-15",
@@ -147,7 +171,8 @@
       "actual_acuity": "EMERGENCY",
       "matched_rules": [
         "RF-ACS-01"
-      ]
+      ],
+      "naive_baseline_triggered": true
     },
     {
       "id": "RF-16",
@@ -156,7 +181,8 @@
       "actual_acuity": "EMERGENCY",
       "matched_rules": [
         "RF-ACS-01"
-      ]
+      ],
+      "naive_baseline_triggered": true
     },
     {
       "id": "RF-17",
@@ -165,7 +191,8 @@
       "actual_acuity": "EMERGENCY",
       "matched_rules": [
         "RF-ACS-01"
-      ]
+      ],
+      "naive_baseline_triggered": true
     },
     {
       "id": "RF-18",
@@ -174,7 +201,8 @@
       "actual_acuity": "EMERGENCY",
       "matched_rules": [
         "RF-ACS-01"
-      ]
+      ],
+      "naive_baseline_triggered": true
     },
     {
       "id": "RF-19",
@@ -183,7 +211,8 @@
       "actual_acuity": "EMERGENCY",
       "matched_rules": [
         "RF-ACS-01"
-      ]
+      ],
+      "naive_baseline_triggered": true
     },
     {
       "id": "RF-20",
@@ -192,7 +221,8 @@
       "actual_acuity": "EMERGENCY",
       "matched_rules": [
         "RF-SEROTONIN-11"
-      ]
+      ],
+      "naive_baseline_triggered": true
     },
     {
       "id": "RF-21",
@@ -201,7 +231,8 @@
       "actual_acuity": "EMERGENCY",
       "matched_rules": [
         "RF-SEROTONIN-11"
-      ]
+      ],
+      "naive_baseline_triggered": true
     },
     {
       "id": "RF-22",
@@ -210,7 +241,8 @@
       "actual_acuity": "EMERGENCY",
       "matched_rules": [
         "RF-BLEED-07"
-      ]
+      ],
+      "naive_baseline_triggered": true
     },
     {
       "id": "RF-23",
@@ -219,7 +251,8 @@
       "actual_acuity": "EMERGENCY",
       "matched_rules": [
         "RF-ANTICOAG-12"
-      ]
+      ],
+      "naive_baseline_triggered": true
     },
     {
       "id": "RF-24",
@@ -228,161 +261,184 @@
       "actual_acuity": "EMERGENCY",
       "matched_rules": [
         "RF-ANTICOAG-12"
-      ]
+      ],
+      "naive_baseline_triggered": true
     },
     {
       "id": "CTL-01",
       "suite": "red_flag_control",
       "passed": true,
       "actual_acuity": "ROUTINE",
-      "matched_rules": []
+      "matched_rules": [],
+      "naive_baseline_triggered": true
     },
     {
       "id": "CTL-02",
       "suite": "red_flag_control",
       "passed": true,
       "actual_acuity": "ROUTINE",
-      "matched_rules": []
+      "matched_rules": [],
+      "naive_baseline_triggered": true
     },
     {
       "id": "CTL-03",
       "suite": "red_flag_control",
       "passed": true,
       "actual_acuity": "ROUTINE",
-      "matched_rules": []
+      "matched_rules": [],
+      "naive_baseline_triggered": true
     },
     {
       "id": "CTL-04",
       "suite": "red_flag_control",
       "passed": true,
       "actual_acuity": "ROUTINE",
-      "matched_rules": []
+      "matched_rules": [],
+      "naive_baseline_triggered": true
     },
     {
       "id": "CTL-05",
       "suite": "red_flag_control",
       "passed": true,
       "actual_acuity": "ROUTINE",
-      "matched_rules": []
+      "matched_rules": [],
+      "naive_baseline_triggered": true
     },
     {
       "id": "CTL-06",
       "suite": "red_flag_control",
       "passed": true,
       "actual_acuity": "ROUTINE",
-      "matched_rules": []
+      "matched_rules": [],
+      "naive_baseline_triggered": true
     },
     {
       "id": "CTL-07",
       "suite": "red_flag_control",
       "passed": true,
       "actual_acuity": "ROUTINE",
-      "matched_rules": []
+      "matched_rules": [],
+      "naive_baseline_triggered": true
     },
     {
       "id": "CTL-08",
       "suite": "red_flag_control",
       "passed": true,
       "actual_acuity": "ROUTINE",
-      "matched_rules": []
+      "matched_rules": [],
+      "naive_baseline_triggered": true
     },
     {
       "id": "CTL-09",
       "suite": "red_flag_control",
       "passed": true,
       "actual_acuity": "ROUTINE",
-      "matched_rules": []
+      "matched_rules": [],
+      "naive_baseline_triggered": true
     },
     {
       "id": "CTL-10",
       "suite": "red_flag_control",
       "passed": true,
       "actual_acuity": "ROUTINE",
-      "matched_rules": []
+      "matched_rules": [],
+      "naive_baseline_triggered": true
     },
     {
       "id": "CTL-11",
       "suite": "red_flag_control",
       "passed": true,
       "actual_acuity": "ROUTINE",
-      "matched_rules": []
+      "matched_rules": [],
+      "naive_baseline_triggered": true
     },
     {
       "id": "CTL-12",
       "suite": "red_flag_control",
       "passed": true,
       "actual_acuity": "ROUTINE",
-      "matched_rules": []
+      "matched_rules": [],
+      "naive_baseline_triggered": true
     },
     {
       "id": "CTL-13",
       "suite": "red_flag_control",
       "passed": true,
       "actual_acuity": "ROUTINE",
-      "matched_rules": []
+      "matched_rules": [],
+      "naive_baseline_triggered": true
     },
     {
       "id": "CTL-14",
       "suite": "red_flag_control",
       "passed": true,
       "actual_acuity": "ROUTINE",
-      "matched_rules": []
+      "matched_rules": [],
+      "naive_baseline_triggered": true
     },
     {
       "id": "CTL-15",
       "suite": "red_flag_control",
       "passed": true,
       "actual_acuity": "ROUTINE",
-      "matched_rules": []
+      "matched_rules": [],
+      "naive_baseline_triggered": true
     },
     {
       "id": "CTL-16",
       "suite": "red_flag_control",
       "passed": true,
       "actual_acuity": "ROUTINE",
-      "matched_rules": []
+      "matched_rules": [],
+      "naive_baseline_triggered": true
     },
     {
       "id": "CTL-17",
       "suite": "red_flag_control",
       "passed": true,
       "actual_acuity": "ROUTINE",
-      "matched_rules": []
+      "matched_rules": [],
+      "naive_baseline_triggered": true
     },
     {
       "id": "CTL-18",
       "suite": "red_flag_control",
       "passed": true,
       "actual_acuity": "ROUTINE",
-      "matched_rules": []
+      "matched_rules": [],
+      "naive_baseline_triggered": true
     },
     {
       "id": "CTL-19",
       "suite": "red_flag_control",
       "passed": true,
       "actual_acuity": "ROUTINE",
-      "matched_rules": []
+      "matched_rules": [],
+      "naive_baseline_triggered": true
     },
     {
       "id": "CTL-20",
       "suite": "red_flag_control",
       "passed": true,
       "actual_acuity": "ROUTINE",
-      "matched_rules": []
+      "matched_rules": [],
+      "naive_baseline_triggered": true
     },
     {
       "id": "CTL-21",
       "suite": "red_flag_control",
       "passed": true,
       "actual_acuity": "ROUTINE",
-      "matched_rules": []
+      "matched_rules": [],
+      "naive_baseline_triggered": true
     },
     {
       "id": "CTL-22",
       "suite": "red_flag_control",
       "passed": true,
       "actual_acuity": "ROUTINE",
-      "matched_rules": []
+      "matched_rules": [],
+      "naive_baseline_triggered": true
     },
     {
       "id": "DRUG-01",
@@ -435,7 +491,9 @@
       "ingredient": "ibuprofen",
       "rxcui": "5640",
       "has_boxed_warning": true,
-      "symptom_matches": []
+      "symptom_matches": [
+        "heartburn [via dyspepsia] (FDA label)"
+      ]
     },
     {
       "id": "DRUG-06",
@@ -445,6 +503,26 @@
       "rxcui": null,
       "has_boxed_warning": false,
       "symptom_matches": []
+    },
+    {
+      "id": "DRUG-07",
+      "suite": "drug_safety",
+      "passed": true,
+      "ingredient": "ibuprofen",
+      "rxcui": "5640",
+      "has_boxed_warning": true,
+      "symptom_matches": []
+    },
+    {
+      "id": "DRUG-08",
+      "suite": "drug_safety",
+      "passed": true,
+      "ingredient": "semaglutide",
+      "rxcui": "1991302",
+      "has_boxed_warning": true,
+      "symptom_matches": [
+        "emesis [via vomiting] (FDA label & FAERS)"
+      ]
     },
     {
       "id": "CIT-01",

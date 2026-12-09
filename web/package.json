@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "test": "node worker/safety.test.ts && node worker/connectors.test.ts && node worker/ui.test.ts && node worker/api.test.ts && node worker/pubmed.test.ts && node worker/evidence.test.ts && node worker/comeds.test.ts && node worker/export.test.ts",
+    "test": "node worker/safety.test.ts && node worker/connectors.test.ts && node worker/ui.test.ts && node worker/api.test.ts && node worker/pubmed.test.ts && node worker/evidence.test.ts && node worker/comeds.test.ts && node worker/export.test.ts && node worker/research.test.ts",
     "preview": "vite preview",
     "cf-typegen": "wrangler types",
     "deploy": "npm run build && wrangler deploy",
