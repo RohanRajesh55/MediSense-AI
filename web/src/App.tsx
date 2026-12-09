@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchEvals, runEvidenceBrief, verifyDraftCitations } from "./api";
 import { DrugSafetyPanel } from "./components/DrugSafetyPanel";
+import { ExpandableText } from "./components/ExpandableText";
 import { PrintableBrief } from "./components/PrintableBrief";
 import { EmergencyGuideView } from "./components/EmergencyGuideView";
 import { GuideView } from "./components/GuideView";
@@ -945,7 +946,10 @@ export function App() {
                                   )}
                                   {trial.eligibility_excerpt && (
                                     <p className="mt-1 leading-relaxed text-[#4B5563]">
-                                      {trial.eligibility_excerpt}
+                                      <ExpandableText
+                                        text={trial.eligibility_excerpt}
+                                        previewChars={240}
+                                      />
                                     </p>
                                   )}
                                   {trial.locations.length > 0 && (
@@ -1007,7 +1011,10 @@ export function App() {
                                         )}
                                         {trial.eligibility_excerpt && (
                                           <p className="mt-1 max-w-[65ch] text-xs leading-relaxed text-[#4B5563]">
-                                            {trial.eligibility_excerpt}
+                                            <ExpandableText
+                                              text={trial.eligibility_excerpt}
+                                              previewChars={240}
+                                            />
                                           </p>
                                         )}
                                         {trial.locations.length > 0 && (
@@ -1138,7 +1145,7 @@ export function App() {
                                     )}
                                     {article.abstract && (
                                       <p className="max-w-[68ch] leading-relaxed text-[#374151]">
-                                        {article.abstract}
+                                        <ExpandableText text={article.abstract} previewChars={320} />
                                       </p>
                                     )}
                                   </div>

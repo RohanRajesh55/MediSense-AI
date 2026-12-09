@@ -11,7 +11,7 @@ CTGOV_BASE = "https://clinicaltrials.gov/api/v2/studies"
 FALLBACK_STATUSES = "ACTIVE_NOT_RECRUITING,COMPLETED"
 
 
-def _clip(text: str | None, max_chars: int = 380) -> str | None:
+def _clip(text: str | None, max_chars: int = 3000) -> str | None:
     if not text:
         return None
     cleaned = re.sub(r"\s+", " ", text).strip()

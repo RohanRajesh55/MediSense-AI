@@ -3,7 +3,8 @@
  * readable bullet points without altering clinical facts.
  */
 
-const SECTION_PREFIX = /^(?:\d+(?:\.\d+)?\s+)?(?:WARNING|WARNINGS AND PRECAUTIONS|BOXED WARNING|ADVERSE REACTIONS|DRUG INTERACTIONS|CONTRAINDICATIONS)\s*:?\s*/i;
+const SECTION_PREFIX =
+  /^(?:\d+(?:\.\d+)?\s+)?(?:WARNING|WARNINGS AND PRECAUTIONS|BOXED WARNING|ADVERSE REACTIONS|DRUG INTERACTIONS|CONTRAINDICATIONS)\s*:?\s*/i;
 const BRACKET_REF = /\[(?:see|See)\s+[^\]]+\]/g;
 
 function cleanSentenceCase(text: string): string {
@@ -19,27 +20,31 @@ function cleanSentenceCase(text: string): string {
   return cleaned;
 }
 
-export function extractFdaBullets(raw: string | null | undefined, maxBullets = 3): string[] {
+/** Extract clean, untruncated sentences/clauses from an FDA label section. */
+export function extractAllFdaSentences(raw: string | null | undefined): string[] {
   if (!raw) return [];
   const cleaned = cleanSentenceCase(raw);
   if (!cleaned) return [];
 
-  // Split on sentence boundaries or bullet markers.
   const parts = cleaned
     .split(/(?<=[.!?])\s+(?=[A-Z0-9])|(?:\s*[•;]\s+)/)
     .map((p) => p.replace(/\s+/g, " ").trim())
     .filter((p) => p.length > 18);
 
-  const bullets: string[] = [];
-  for (const part of parts) {
-    if (bullets.length >= maxBullets) break;
-    const clipped =
-      part.length > 180 ? `${part.slice(0, 177).replace(/\s+\S*$/, "")}...` : part;
-    bullets.push(clipped.endsWith(".") || clipped.endsWith("...") ? clipped : `${clipped}.`);
+  if (parts.length === 0) {
+    return [cleaned.endsWith(".") ? cleaned : `${cleaned}.`];
   }
 
-  if (bullets.length === 0 && cleaned) {
-    return [cleaned.length > 180 ? `${cleaned.slice(0, 177)}...` : cleaned];
-  }
-  return bullets;
+  return parts.map((part) => (/[.!?…]$/.test(part) ? part : `${part}.`));
+}
+
+export function extractFdaBullets(raw: string | null | undefined, maxBullets = 3): string[] {
+  const sentences = extractAllFdaSentences(raw);
+  if (sentences.length === 0) return [];
+
+  return sentences.slice(0, maxBullets).map((part) => {
+    const clipped =
+      part.length > 180 ? `${part.slice(0, 177).replace(/\s+\S*$/, "")}...` : part;
+    return clipped.endsWith(".") || clipped.endsWith("...") ? clipped : `${clipped}.`;
+  });
 }

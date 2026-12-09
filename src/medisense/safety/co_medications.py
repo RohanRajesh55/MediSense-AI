@@ -11,7 +11,7 @@ import re
 from medisense.connectors.text_utils import LABEL_SECTIONS, expand_class_terms, split_ingredients
 from medisense.schemas import CoMedicationMention, FDADrugSafetyReport
 
-MAX_EXCERPT_CHARS = 280
+MAX_EXCERPT_CHARS = 1200
 MIN_TERM_LEN = 3
 
 _SENTENCE_RE = re.compile(r"(?<=[.!?])\s+")

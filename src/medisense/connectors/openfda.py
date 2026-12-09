@@ -216,6 +216,40 @@ def _to_bullets(
     return bullets
 
 
+_FULL_LABEL_MAX_CHARS = 16000
+
+
+def _extract_full_sections(label_record: dict) -> dict[str, str]:
+    """Build full clean FDA narrative sections (word-boundary capped for payload safety)."""
+    fallback_preg = clean_label_text(label_record.get("pregnancy_or_breast_feeding"))
+    pairs = (
+        ("boxed_warning", clean_label_text(label_record.get("boxed_warning"))),
+        (
+            "warnings",
+            clean_label_text(
+                label_record.get("warnings_and_cautions") or label_record.get("warnings")
+            ),
+        ),
+        ("adverse_reactions", clean_label_text(label_record.get("adverse_reactions"))),
+        ("drug_interactions", clean_label_text(label_record.get("drug_interactions"))),
+        ("contraindications", clean_label_text(label_record.get("contraindications"))),
+        ("pregnancy", clean_label_text(label_record.get("pregnancy")) or fallback_preg),
+        (
+            "lactation",
+            clean_label_text(label_record.get("lactation"))
+            or clean_label_text(label_record.get("nursing_mothers"))
+            or fallback_preg,
+        ),
+        ("pediatric", clean_label_text(label_record.get("pediatric_use"))),
+        ("geriatric", clean_label_text(label_record.get("geriatric_use"))),
+    )
+    out: dict[str, str] = {}
+    for key, text in pairs:
+        if text:
+            out[key] = _truncate_word_boundary(text, _FULL_LABEL_MAX_CHARS)
+    return out
+
+
 def _excerpt(values: list[str] | None, max_chars: int = 650) -> str | None:
     """Clean and truncate FDA label narrative arrays safely."""
     if not values:
@@ -407,9 +441,17 @@ class OpenFDAConnector:
             geriatric=_to_bullets(label_record.get("geriatric_use")),
         )
 
+        full_sections = _extract_full_sections(label_record)
         symptom_hits = _match_symptoms_against_text(
             symptoms or [],
-            [boxed, *warnings_list, adverse, contraindications],
+            [
+                boxed,
+                *warnings_list,
+                adverse,
+                contraindications,
+                full_sections.get("warnings"),
+                full_sections.get("adverse_reactions"),
+            ],
             faers_signals,
         )
 
@@ -428,6 +470,7 @@ class OpenFDAConnector:
             adverse_reactions_summary=adverse,
             drug_interactions_summary=interactions,
             contraindications_summary=contraindications,
+            full_label_sections=full_sections,
             special_populations=special_populations,
             faers_top_reactions=faers_signals,
             symptom_label_matches=symptom_hits,

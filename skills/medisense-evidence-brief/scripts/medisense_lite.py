@@ -1336,13 +1336,44 @@ def _drug_safety(med: str, symptoms: list[str], cache: LiteCache) -> dict[str, A
     warnings = _clean_label_text(warn_raw, 550)
     adverse = _clean_label_text(label.get("adverse_reactions"), 650)
     contraindications = _clean_label_text(label.get("contraindications"), 450)
+    fallback_preg = _clean_label_text(label.get("pregnancy_or_breast_feeding"), 16000)
+    full_sections = {
+        k: v
+        for k, v in (
+            ("boxed_warning", _clean_label_text(label.get("boxed_warning"), 16000)),
+            ("warnings", _clean_label_text(warn_raw, 16000)),
+            ("adverse_reactions", _clean_label_text(label.get("adverse_reactions"), 16000)),
+            ("drug_interactions", _clean_label_text(label.get("drug_interactions"), 16000)),
+            ("contraindications", _clean_label_text(label.get("contraindications"), 16000)),
+            ("pregnancy", _clean_label_text(label.get("pregnancy"), 16000) or fallback_preg),
+            (
+                "lactation",
+                _clean_label_text(label.get("lactation"), 16000)
+                or _clean_label_text(label.get("nursing_mothers"), 16000)
+                or fallback_preg,
+            ),
+            ("pediatric", _clean_label_text(label.get("pediatric_use"), 16000)),
+            ("geriatric", _clean_label_text(label.get("geriatric_use"), 16000)),
+        )
+        if v
+    }
     symptom_matches = _match_symptoms_against_text(
-        symptoms, [boxed, warnings, adverse, contraindications], faers
+        symptoms,
+        [
+            boxed,
+            warnings,
+            adverse,
+            contraindications,
+            full_sections.get("warnings"),
+            full_sections.get("adverse_reactions"),
+        ],
+        faers,
     )
     return {
         "normalized": norm,
         "boxed_warning": boxed,
         "warnings_excerpt": warnings,
+        "full_label_sections": full_sections,
         "special_populations": _special_populations(label),
         "drug_classes": drug_classes,
         "pgx_guidance": pgx_guidance,
