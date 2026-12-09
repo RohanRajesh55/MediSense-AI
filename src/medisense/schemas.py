@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 
 MANDATORY_DISCLAIMER = (
     "For educational, research, and appointment-preparation purposes only. "
@@ -67,6 +67,16 @@ class SpecialPopulations(BaseModel):
     geriatric: list[str] = Field(default_factory=list)
 
 
+class CoMedicationMention(BaseModel):
+    """A co-entered medication named in another drug's FDA label section (keyword match)."""
+
+    label_drug: str
+    mentioned_drug: str
+    matched_term: str
+    section: Literal["drug_interactions", "contraindications"]
+    excerpt: str
+
+
 class FDADrugSafetyReport(BaseModel):
     """Combined OpenFDA drug label safety excerpts and FAERS signal counts."""
 
@@ -86,6 +96,9 @@ class FDADrugSafetyReport(BaseModel):
     faers_caveat: str = FAERS_CAVEAT
     source_urls: list[str] = Field(default_factory=list)
     notes: str | None = None
+    co_medication_mentions: list[CoMedicationMention] = Field(default_factory=list)
+    # Full (unclipped) label sections used for co-medication cross-checks; not serialized.
+    _label_sections: dict[str, str] = PrivateAttr(default_factory=dict)
 
 
 class ClinicalTrialSummary(BaseModel):

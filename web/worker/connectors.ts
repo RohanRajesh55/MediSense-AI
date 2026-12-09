@@ -2,6 +2,7 @@ import { FAERS_CAVEAT } from "./safety.ts";
 import type {
   AdverseReactionSignal,
   ClinicalTrialSummary,
+  CoMedicationMention,
   FDADrugSafetyReport,
   NormalizedDrug,
   PubMedArticle,
@@ -116,6 +117,81 @@ export function interleaveUnique<T>(groups: T[][], key: (item: T) => string, lim
 }
 
 const CTGOV_FALLBACK_STATUSES = "ACTIVE_NOT_RECRUITING,COMPLETED";
+
+// ---- Co-entered medication cross-check (parity: src/medisense/safety/co_medications.py) ----
+// Educational pointer only: absence of a keyword match never guarantees absence of an
+// interaction (labels often name drug classes rather than individual drugs).
+export const LABEL_SECTIONS = ["drug_interactions", "contraindications"] as const;
+export type LabelSections = Record<(typeof LABEL_SECTIONS)[number], string>;
+const MAX_MENTION_EXCERPT = 280;
+const MIN_MENTION_TERM_LEN = 3;
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export function cleanLabelText(values: string[] | string | undefined | null): string {
+  if (!values || values.length === 0) return "";
+  const joined = typeof values === "string" ? values : values.filter(Boolean).join(" ");
+  return decodeHtmlEntities(joined.replace(/<[a-zA-Z/!?][^>]*>/g, " "))
+    .replace(/[\s\u00a0]+/g, " ")
+    .trim();
+}
+
+function mentionExcerpt(text: string, pattern: RegExp): string {
+  for (const raw of text.split(/(?<=[.!?])\s+/)) {
+    if (!pattern.test(raw)) continue;
+    const sentence = raw.trim();
+    if (sentence.length <= MAX_MENTION_EXCERPT) return sentence;
+    const head = sentence.slice(0, MAX_MENTION_EXCERPT - 1);
+    const cut = head.lastIndexOf(" ");
+    return `${cut > 0 ? head.slice(0, cut) : head}…`;
+  }
+  return "";
+}
+
+function mentionTerms(r: FDADrugSafetyReport): string[] {
+  const out: string[] = [];
+  for (const t of [...splitIngredients(r.normalized.ingredient_name), r.query, ...r.brand_names]) {
+    const norm = String(t).toLowerCase().split(/\s+/).filter(Boolean).join(" ");
+    if (norm.length >= MIN_MENTION_TERM_LEN && !out.includes(norm)) out.push(norm);
+  }
+  return out;
+}
+
+export function findCoMedicationMentions(
+  reports: FDADrugSafetyReport[],
+  sections: LabelSections[],
+): CoMedicationMention[][] {
+  const terms = reports.map(mentionTerms);
+  const display = (r: FDADrugSafetyReport) => r.normalized.ingredient_name ?? r.query;
+  return reports.map((report, i) => {
+    const own = new Set(terms[i]);
+    const found: CoMedicationMention[] = [];
+    reports.forEach((other, j) => {
+      if (i === j) return;
+      for (const section of LABEL_SECTIONS) {
+        const text = sections[i]?.[section] ?? "";
+        if (!text) continue;
+        for (const term of terms[j]) {
+          if (own.has(term)) continue; // shared ingredient (e.g. two acetaminophen products)
+          const pattern = new RegExp(`(?<![a-z0-9])${escapeRegex(term)}(?![a-z0-9])`, "i");
+          if (pattern.test(text)) {
+            found.push({
+              label_drug: display(report),
+              mentioned_drug: display(other),
+              matched_term: term,
+              section,
+              excerpt: mentionExcerpt(text, pattern),
+            });
+            break;
+          }
+        }
+      }
+    });
+    return found;
+  });
+}
 
 function normalizeSymptomText(value: string): string {
   return value.replace(/[\s_]+/g, " ").trim().toLowerCase();
@@ -728,7 +804,12 @@ export async function lookupDrugSafety(
   db: D1Database,
   drug: NormalizedDrug,
   symptoms: string[],
-): Promise<{ report: FDADrugSafetyReport; traces: ToolTraceEntry[] }> {
+): Promise<{
+  report: FDADrugSafetyReport;
+  traces: ToolTraceEntry[];
+  /** Full (unclipped) label sections for co-medication cross-checks; never sent to clients. */
+  labelSections: LabelSections;
+}> {
   const traces: ToolTraceEntry[] = [];
   // Combination products keep every active ingredient ("acetaminophen, hydrocodone").
   const ingredients = splitIngredients(drug.ingredient_name ?? drug.canonical_name ?? drug.query);
@@ -875,6 +956,10 @@ export async function lookupDrugSafety(
           : `No structured FDA SPL label matched '${drug.query}' directly.`,
     },
     traces,
+    labelSections: {
+      drug_interactions: cleanLabelText(labelRecord?.drug_interactions),
+      contraindications: cleanLabelText(labelRecord?.contraindications),
+    },
   };
 }
 

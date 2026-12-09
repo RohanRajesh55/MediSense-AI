@@ -8,6 +8,7 @@ from medisense.connectors.openfda import OpenFDAConnector
 from medisense.connectors.pubmed import PubMedConnector
 from medisense.connectors.rxnorm import RxNormConnector
 from medisense.connectors.text_utils import interleave_unique, split_ingredients
+from medisense.safety.co_medications import find_co_medication_mentions
 from medisense.safety.red_flags import screen_red_flags
 from medisense.schemas import (
     ClinicalTrialSummary,
@@ -43,6 +44,17 @@ def _build_clinician_questions(
             questions.append(
                 f"Does my current dose or clinical history interact with the FDA boxed warning "
                 f"listed for {drug_label}?"
+            )
+        for mention in report.co_medication_mentions:
+            section = (
+                "Drug Interactions"
+                if mention.section == "drug_interactions"
+                else "Contraindications"
+            )
+            questions.append(
+                f"The FDA label for {mention.label_drug} mentions {mention.mentioned_drug} in its "
+                f"{section} section. Is it appropriate for me to take them together, and is any "
+                f"monitoring or dose change needed? (Please check with my pharmacist too.)"
             )
         if report.symptom_label_matches:
             matched = ", ".join(report.symptom_label_matches[:3])
@@ -176,6 +188,12 @@ class MediSenseService:
                 )
         else:
             source_statuses.append(SourceStatus(source="rxnorm_openfda", status="skipped"))
+
+        # Cross-check co-entered medications against each other's full FDA interaction and
+        # contraindication sections (before the ~550-char clipping used for display).
+        if len(reports) > 1:
+            for report, mentions in zip(reports, find_co_medication_mentions(reports)):
+                report.co_medication_mentions = mentions
 
         # Every entered medication (and every ingredient of combination products) feeds the
         # trial and literature lookups, not just the first one.

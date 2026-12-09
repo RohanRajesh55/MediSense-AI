@@ -22,9 +22,10 @@ const cjsModule: { exports: Record<string, unknown> } = { exports: {} };
 const fn = new Function("require", "module", "exports", compiled.outputFiles[0].text);
 fn(req, cjsModule, cjsModule.exports);
 
-const { DrugSafetyPanel, PopulationCard } = cjsModule.exports as {
+const { DrugSafetyPanel, PopulationCard, CoMedicationNotice } = cjsModule.exports as {
   DrugSafetyPanel: React.ComponentType<{ reports: FDADrugSafetyReport[] }>;
   PopulationCard: React.ComponentType<{ label: string; items: string[] }>;
+  CoMedicationNotice: React.ComponentType<{ report: FDADrugSafetyReport }>;
 };
 
 // 1. Empty list renders no card
@@ -129,4 +130,38 @@ assert.ok(cappedHtml.includes("Pregnancy (12)"));
 assert.ok(!cappedHtml.includes("Pregnancy (13)"));
 assert.ok(cappedHtml.includes("+3 more items on the full FDA label."));
 
-console.log("Frontend DrugSafetyPanel & PopulationCard XSS/empty rendering tests passed");
+
+// 6. Co-medication notice: escaped excerpt, neutral pharmacist framing, no diagnostic claims.
+const mentionReport: FDADrugSafetyReport = {
+  ...emptyReport,
+  co_medication_mentions: [
+    {
+      label_drug: "warfarin",
+      mentioned_drug: "ibuprofen",
+      matched_term: "ibuprofen",
+      section: "drug_interactions",
+      excerpt: 'NSAIDs such as ibuprofen <img src=x onerror="alert(1)"> increase bleeding risk.',
+    },
+  ],
+};
+const notice = renderToStaticMarkup(React.createElement(CoMedicationNotice, { report: mentionReport }));
+assert.ok(notice.includes("mentions <span"), notice);
+assert.ok(notice.includes("Drug Interactions"), notice);
+assert.ok(notice.includes("&lt;img"), "excerpt must be escaped");
+assert.ok(!notice.includes("<img"), "no raw HTML sink");
+assert.ok(notice.includes("never guarantees absence of an interaction"));
+assert.ok(notice.toLowerCase().includes("pharmacist"));
+assert.ok(!/\b(safe|no risk|diagnos)/i.test(notice), notice);
+assert.equal(renderToStaticMarkup(React.createElement(CoMedicationNotice, { report: emptyReport })), "");
+
+const pairNone = renderToStaticMarkup(
+  React.createElement(DrugSafetyPanel, { reports: [emptyReport, { ...emptyReport, query: "other" }] }),
+);
+assert.ok(pairNone.includes("never guarantees absence of an interaction"));
+const pairSome = renderToStaticMarkup(
+  React.createElement(DrugSafetyPanel, { reports: [mentionReport, { ...emptyReport, query: "other" }] }),
+);
+assert.ok(pairSome.includes("co-medication-notice"));
+assert.ok(!pairSome.includes("None of the entered medicines"));
+
+console.log("Frontend DrugSafetyPanel, PopulationCard & CoMedicationNotice XSS/empty rendering tests passed");

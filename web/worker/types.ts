@@ -39,6 +39,14 @@ export interface SpecialPopulations {
   geriatric: string[];
 }
 
+export interface CoMedicationMention {
+  label_drug: string;
+  mentioned_drug: string;
+  matched_term: string;
+  section: "drug_interactions" | "contraindications";
+  excerpt: string;
+}
+
 export interface FDADrugSafetyReport {
   query: string;
   normalized: NormalizedDrug;
@@ -56,6 +64,7 @@ export interface FDADrugSafetyReport {
   faers_caveat: string;
   source_urls: string[];
   notes: string | null;
+  co_medication_mentions?: CoMedicationMention[];
 }
 
 export interface ClinicalTrialSummary {

@@ -1,11 +1,13 @@
 import evalScorecard from "../../evals/results.json";
 import {
+  findCoMedicationMentions,
   interleaveUnique,
   lookupDrugSafety,
   normalizeDrug,
   searchClinicalTrials,
   searchPubMed,
   splitIngredients,
+  type LabelSections,
 } from "./connectors";
 import { MANDATORY_DISCLAIMER, screenRedFlags, verifyCitations } from "./safety";
 import type {
@@ -119,6 +121,12 @@ function buildQuestions(
     if (r.boxed_warning) {
       questions.push(
         `Does my current dose or clinical history interact with the FDA boxed warning listed for ${label}?`,
+      );
+    }
+    for (const m of r.co_medication_mentions ?? []) {
+      const section = m.section === "drug_interactions" ? "Drug Interactions" : "Contraindications";
+      questions.push(
+        `The FDA label for ${m.label_drug} mentions ${m.mentioned_drug} in its ${section} section. Is it appropriate for me to take them together, and is any monitoring or dose change needed? (Please check with my pharmacist too.)`,
       );
     }
     if (r.symptom_label_matches.length > 0) {
@@ -267,13 +275,18 @@ export default {
         const traces: ToolTraceEntry[] = [];
         const sourceStatuses: SourceStatus[] = [];
         const reports: FDADrugSafetyReport[] = [];
+        const labelSections: LabelSections[] = [];
 
         if (medications.length > 0) {
           const settledDrugs = await Promise.allSettled(
             medications.map(async (med) => {
               const norm = await normalizeDrug(env.DB, med);
               const safety = await lookupDrugSafety(env.DB, norm.normalized, symptoms);
-              return { report: safety.report, traces: [...norm.traces, ...safety.traces] };
+              return {
+                report: safety.report,
+                labelSections: safety.labelSections,
+                traces: [...norm.traces, ...safety.traces],
+              };
             }),
           );
 
@@ -281,6 +294,7 @@ export default {
           settledDrugs.forEach((outcome, idx) => {
             if (outcome.status === "fulfilled") {
               reports.push(outcome.value.report);
+              labelSections.push(outcome.value.labelSections);
               traces.push(...outcome.value.traces);
             } else {
               const medName = medications[idx];
@@ -316,6 +330,14 @@ export default {
           }
         } else {
           sourceStatuses.push({ source: "rxnorm_openfda", status: "skipped" });
+        }
+
+        // Cross-check co-entered medications against each other's full FDA interaction and
+        // contraindication sections (before the ~550-char clipping used for display).
+        if (reports.length > 1) {
+          findCoMedicationMentions(reports, labelSections).forEach((mentions, i) => {
+            reports[i].co_medication_mentions = mentions;
+          });
         }
 
         // Every entered medication (and every ingredient of combination products) feeds the

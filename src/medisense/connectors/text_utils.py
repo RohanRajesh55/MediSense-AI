@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import re
 from collections.abc import Callable, Iterable, Sequence
 from typing import TypeVar
@@ -81,3 +82,18 @@ def interleave_unique(
                     if len(out) >= limit:
                         return out
     return out
+
+
+# Label sections scanned for co-entered medication names (full text, before clipping).
+LABEL_SECTIONS = ("drug_interactions", "contraindications")
+
+_TAG_RE = re.compile(r"<[a-zA-Z/!?][^>]*>")
+_WS_RE = re.compile(r"[\s\u00a0]+")
+
+
+def clean_label_text(values: list[str] | str | None) -> str:
+    """Join, strip HTML/entities and collapse whitespace in a raw OpenFDA label section."""
+    if not values:
+        return ""
+    joined = values if isinstance(values, str) else " ".join(str(v) for v in values if v)
+    return _WS_RE.sub(" ", html.unescape(_TAG_RE.sub(" ", joined))).strip()
