@@ -147,3 +147,38 @@ def test_sepsis_rule_ignores_benign_fever_and_confusion_phrases() -> None:
     real = screen_red_flags(["fever", "confusion"])
     assert any(m.rule_id == "RF-SEPSIS-06" for m in real.matches)
     assert real.is_emergency is True
+
+
+def test_multilingual_prefix_negation_suppresses_chest_pain() -> None:
+    for context in (
+        "sin dolor de pecho",
+        "No tiene dolor de pecho",
+        "pas de douleur thoracique",
+        "Sans douleur à la poitrine",
+    ):
+        res = screen_red_flags(["mild cough"], context_text=context)
+        assert res.acuity == "ROUTINE", context
+
+
+def test_hinglish_postposed_negation_suppresses_chest_pain() -> None:
+    for context in ("chest pain nahi hai", "chest pain bilkul nahin", "seene mein dard nahi hai"):
+        res = screen_red_flags([], context_text=context)
+        assert res.acuity == "ROUTINE", context
+
+
+def test_multilingual_assertion_breaks_and_clause_splits_still_escalate() -> None:
+    for context in (
+        "Tengo dolor de pecho",
+        "Sin fiebre pero con dolor de pecho",
+        "sin fiebre con dolor de pecho",
+        "Pas de fièvre mais douleur thoracique",
+        "Chest pain hai lekin bukhar nahi hai",
+    ):
+        res = screen_red_flags([], context_text=context)
+        assert res.is_emergency is True, context
+
+
+def test_accented_words_do_not_match_short_negation_cues() -> None:
+    # "pasó" must not be read as the French cue "pas" (parity with the TS Worker).
+    res = screen_red_flags([], context_text="Me pasó dolor de pecho fuerte")
+    assert res.is_emergency is True

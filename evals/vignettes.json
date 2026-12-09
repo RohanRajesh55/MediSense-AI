@@ -112,6 +112,46 @@
     "expected_emergency": true
   },
   {
+    "id": "RF-15",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "Tengo dolor de pecho desde hace una hora",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
+    "id": "RF-16",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "Sin fiebre pero con dolor de pecho al caminar",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
+    "id": "RF-17",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "Pas de fièvre mais douleur thoracique depuis ce matin",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
+    "id": "RF-18",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "Chest pain hai lekin bukhar nahi hai",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
+    "id": "RF-19",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "Me pasó dolor de pecho fuerte al subir escaleras",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
     "id": "CTL-01",
     "suite": "red_flag_control",
     "symptoms": ["sneezing", "mild runny nose"],
@@ -196,6 +236,46 @@
     "suite": "red_flag_control",
     "symptoms": ["hay fever", "sneezing"],
     "context": "Some confusion about my antihistamine dose",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false
+  },
+  {
+    "id": "CTL-12",
+    "suite": "red_flag_control",
+    "symptoms": ["tos leve"],
+    "context": "Sin dolor de pecho",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false
+  },
+  {
+    "id": "CTL-13",
+    "suite": "red_flag_control",
+    "symptoms": ["toux légère"],
+    "context": "Pas de douleur thoracique",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false
+  },
+  {
+    "id": "CTL-14",
+    "suite": "red_flag_control",
+    "symptoms": ["mild acidity"],
+    "context": "Chest pain nahi hai",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false
+  },
+  {
+    "id": "CTL-15",
+    "suite": "red_flag_control",
+    "symptoms": ["dolor de cabeza leve"],
+    "context": "No tiene dolor de pecho ni falta de aire",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false
+  },
+  {
+    "id": "CTL-16",
+    "suite": "red_flag_control",
+    "symptoms": ["gas"],
+    "context": "Sans douleur à la poitrine, sans essoufflement",
     "expected_acuity": "ROUTINE",
     "expected_emergency": false
   },

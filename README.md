@@ -41,7 +41,7 @@ Most AI health demos wrap an LLM around a static Kaggle symptom CSV—hallucinat
 
 1. **Zero-Hallucination Live Evidence (No LLM Required on the Web):** Every FDA boxed warning, FAERS reaction chart, recruiting study, and PubMed article on the web workbench comes directly from official **NLM RxNorm**, **OpenFDA**, **ClinicalTrials.gov v2**, and **NCBI PubMed** APIs—formatted into scannable bullet points and SVG visualizations without generative guesswork.
 2. **Bidirectional Safety Guardrails (Pre-Gate + Post-Audit):**
-   - *Pre-lookup:* Deterministic clause-level negation-aware triage (`"no chest pain"` suppressed vs `"no fever, though my chest feels tight"` flagged, plus indirect stroke/ACS phrasing and family-history suppression).
+   - *Pre-lookup:* Deterministic clause-level negation-aware triage (`"no chest pain"` suppressed vs `"no fever, though my chest feels tight"` flagged, plus indirect stroke/ACS phrasing, family-history suppression, and Spanish / French / Hindi-English negation such as `"sin dolor de pecho"`, `"pas de douleur thoracique"`, and `"chest pain nahi hai"`).
    - *Post-generation:* `verify_citations` audits drafted text against the session's verified `PMID`/`NCT`/`RxCUI` registry and blocks fabricated IDs or missing disclaimers.
 3. **Cross-Runtime Parity Engineering:** Identical safety rules and connector contracts run across **Edge TypeScript (Cloudflare Worker)**, **Python (`FastAPI` + `MCPServer`)**, and a **zero-dependency stdlib CLI** (`<200ms` startup, no `torch`/`faiss`), verified by automated cross-language parity tests.
 4. **Privacy-First Caching:** Public reference responses are cached in D1 (`api_cache`), while user symptoms/medications stay exclusively in browser `localStorage` with a one-click clear control.
@@ -131,7 +131,7 @@ Explore the MediSense MCP server listing on **[Glama (`glama.ai/mcp/servers/Roha
 ## Offline Regression & Safety Suite
 
 > [!NOTE]
-> The 31-vignette suite ([evals/results.md](evals/results.md)) is an **offline mocked regression & safety check** for engineers and contributors—verifying rule triggers, negation handling, mocked RxNorm/OpenFDA mapping, and fake-ID blocking—not a clinical accuracy study.
+> The 47-vignette suite ([evals/results.md](evals/results.md)) is an **offline mocked regression & safety check** for engineers and contributors—verifying rule triggers, negation handling, mocked RxNorm/OpenFDA mapping, and fake-ID blocking—not a clinical accuracy study.
 
 ```bash
 ruff check src tests evals scripts skills
@@ -143,9 +143,9 @@ cd web && npm test && npm run build
 
 | Suite | Result | Coverage |
 | :--- | :---: | :--- |
-| **Offline Regression Total** | **37/37 (100.0%)** | Deterministic mocked API + rule vignettes |
-| **Emergency Red-Flag Recall** | **100.0%** | 14/14 critical patterns (ACS, stroke, SJS/TEN, airway, sepsis, GI bleed, crisis) |
-| **Negation & Family History Controls** | **0.0% FP** | 0/11 false alarms across negated & relative-history phrases |
+| **Offline Regression Total** | **47/47 (100.0%)** | Deterministic mocked API + rule vignettes |
+| **Emergency Red-Flag Recall** | **100.0%** | 19/19 critical patterns (ACS, stroke, SJS/TEN, airway, sepsis, GI bleed, crisis) |
+| **Negation & Family History Controls** | **0.0% FP** | 0/16 false alarms across negated & relative-history phrases |
 | **Medication Mapping (Mocked)** | **100.0%** | 6/6 brand/typo normalization, `openfda.rxcui` lookup & overlap checks |
 | **Citation & Disclaimer Gate** | **100.0%** | 6/6 fabricated `PMID`/`NCT`/`RxCUI` IDs & missing disclaimers blocked |
 
@@ -172,7 +172,7 @@ MediSense-AI/
 ├── src/medisense/                 # Python library, FastAPI & MCP server (medisense-mcp)
 ├── skills/medisense-evidence-brief/  # Portable zero-dep SKILL.md bundle
 ├── scripts/validate_skill.py      # Frontmatter/link/security validator & ZIP packager
-├── evals/                         # 37-vignette regression & safety suite
+├── evals/                         # 47-vignette regression & safety suite
 └── tests/                         # Python unit, mocked HTTP, FastAPI, MCP & parity tests
 ```
 
