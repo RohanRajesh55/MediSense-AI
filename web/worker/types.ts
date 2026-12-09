@@ -30,6 +30,21 @@ export interface NormalizedDrug {
 export interface AdverseReactionSignal {
   term: string;
   report_count: number;
+  prr?: number | null;
+  chi2?: number | null;
+  ror?: number | null;
+  ror_ci_low?: number | null;
+  ror_ci_high?: number | null;
+  ic_025?: number | null;
+  is_disproportionality_signal?: boolean;
+}
+
+export interface PharmacogenomicGuidance {
+  gene: string;
+  cpic_level: string;
+  guideline_name?: string | null;
+  guideline_url?: string | null;
+  citations: string[];
 }
 
 export interface SpecialPopulations {
@@ -45,6 +60,7 @@ export interface CoMedicationMention {
   matched_term: string;
   section: "drug_interactions" | "contraindications";
   excerpt: string;
+  match_type?: "direct" | "class";
 }
 
 export interface FDADrugSafetyReport {
@@ -65,6 +81,8 @@ export interface FDADrugSafetyReport {
   source_urls: string[];
   notes: string | null;
   co_medication_mentions?: CoMedicationMention[];
+  drug_classes?: string[];
+  pgx_guidance?: PharmacogenomicGuidance[];
 }
 
 export interface ClinicalTrialSummary {
@@ -74,6 +92,11 @@ export interface ClinicalTrialSummary {
   phases: string[];
   conditions: string[];
   interventions: string[];
+  study_type?: string | null;
+  sex?: string | null;
+  min_age?: string | null;
+  max_age?: string | null;
+  healthy_volunteers?: boolean | null;
   eligibility_excerpt: string | null;
   locations: string[];
   url: string;
@@ -85,6 +108,8 @@ export interface PubMedArticle {
   journal: string;
   pub_date: string;
   pub_types: string[];
+  evidence_level?: string | null;
+  is_retracted?: boolean;
   authors: string[];
   doi: string | null;
   abstract?: string | null;

@@ -5,6 +5,7 @@ import asyncio
 from medisense.connectors.base import CachedAPIClient
 from medisense.connectors.clinical_trials import ClinicalTrialsConnector
 from medisense.connectors.openfda import OpenFDAConnector
+from medisense.connectors.pharmacogenomics import CPICConnector, RxClassConnector
 from medisense.connectors.pubmed import PubMedConnector
 from medisense.connectors.rxnorm import RxNormConnector
 from medisense.connectors.text_utils import interleave_unique, split_ingredients
@@ -51,10 +52,25 @@ def _build_clinician_questions(
                 if mention.section == "drug_interactions"
                 else "Contraindications"
             )
+            if mention.match_type == "class":
+                questions.append(
+                    f"The FDA label for {mention.label_drug} warns about the drug class "
+                    f"'{mention.matched_term}' (which includes {mention.mentioned_drug}) in its "
+                    f"{section} section. Is any dose adjustment or monitoring needed? "
+                    f"(Please check with my pharmacist too.)"
+                )
+            else:
+                questions.append(
+                    f"The FDA label for {mention.label_drug} mentions {mention.mentioned_drug} "
+                    f"in its {section} section. Is it appropriate for me to take them together, "
+                    f"and is any monitoring or dose change needed? "
+                    f"(Please check with my pharmacist too.)"
+                )
+        if report.pgx_guidance:
+            genes = ", ".join(dict.fromkeys(g.gene for g in report.pgx_guidance))
             questions.append(
-                f"The FDA label for {mention.label_drug} mentions {mention.mentioned_drug} in its "
-                f"{section} section. Is it appropriate for me to take them together, and is any "
-                f"monitoring or dose change needed? (Please check with my pharmacist too.)"
+                f"CPIC pharmacogenomic guidelines cover {drug_label} ({genes}). Would any "
+                f"prior genetic testing or dosing guidance apply to me?"
             )
         if report.symptom_label_matches:
             matched = ", ".join(report.symptom_label_matches[:3])
@@ -86,6 +102,8 @@ class MediSenseService:
         self.connector_timeout = connector_timeout_seconds
         self.rxnorm = RxNormConnector(self.client)
         self.openfda = OpenFDAConnector(self.client)
+        self.rxclass = RxClassConnector(self.client)
+        self.cpic = CPICConnector(self.client)
         self.trials = ClinicalTrialsConnector(self.client)
         self.pubmed = PubMedConnector(self.client)
 
@@ -97,10 +115,29 @@ class MediSenseService:
         medication: str,
         symptoms: list[str] | None = None,
     ) -> tuple[FDADrugSafetyReport, list[ToolTraceEntry]]:
-        """Normalize a medication via RxNorm and retrieve OpenFDA label + FAERS signals."""
+        """Normalize a medication via RxNorm and retrieve OpenFDA, RxClass & CPIC PGx data."""
         norm, rx_traces = await self.rxnorm.normalize_drug(medication)
-        report, fda_traces = await self.openfda.lookup_drug_safety(norm, symptoms=symptoms)
-        return report, [*rx_traces, *fda_traces]
+        fda_out, rxclass_out, cpic_out = await asyncio.gather(
+            self.openfda.lookup_drug_safety(norm, symptoms=symptoms),
+            self.rxclass.get_drug_classes(norm.rxcui),
+            self.cpic.get_pgx_guidance(norm.rxcui),
+            return_exceptions=True,
+        )
+        if isinstance(fda_out, BaseException):
+            raise fda_out
+        report, fda_traces = fda_out
+        traces: list[ToolTraceEntry] = [*rx_traces, *fda_traces]
+        if not isinstance(rxclass_out, BaseException):
+            classes, cls_trace = rxclass_out
+            report.drug_classes = classes
+            if cls_trace is not None and cls_trace.status != "error":
+                traces.append(cls_trace)
+        if not isinstance(cpic_out, BaseException):
+            pgx, pgx_trace = cpic_out
+            report.pgx_guidance = pgx
+            if pgx_trace is not None and pgx_trace.status != "error":
+                traces.append(pgx_trace)
+        return report, traces
 
     async def build_evidence_brief(
         self,
@@ -172,7 +209,8 @@ class MediSenseService:
                 )
             else:
                 has_upstream_err = any(
-                    t.tool.startswith(("rxnorm", "openfda")) and t.status == "error"
+                    (t.tool.startswith("rxnorm") or t.tool in {"openfda_label", "openfda_faers"})
+                    and t.status == "error"
                     for t in traces
                 )
                 source_statuses.append(
@@ -353,6 +391,10 @@ class MediSenseService:
         for r in reports:
             if r.normalized.rxcui:
                 registry.append(f"RxCUI:{r.normalized.rxcui}")
+            for pgx in r.pgx_guidance:
+                for pmid in pgx.citations:
+                    if pmid.isdigit():
+                        registry.append(f"PMID:{pmid}")
         for t in trial_list:
             registry.append(t.nct_id)
         for a in article_list:

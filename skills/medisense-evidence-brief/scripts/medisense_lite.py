@@ -12,6 +12,7 @@ import argparse
 import hashlib
 import html
 import json
+import math
 import os
 import re
 import sqlite3
@@ -1054,6 +1055,104 @@ def _contains_word_phrase(text: str, phrase: str) -> bool:
     return re.search(rf"(?<![a-z0-9]){re.escape(phrase)}(?![a-z0-9])", text) is not None
 
 
+SYMPTOM_SYNONYMS: dict[str, tuple[str, ...]] = {
+    "shortness of breath": ("dyspnea", "dyspnoea", "breathlessness"),
+    "difficulty breathing": ("dyspnea", "dyspnoea", "respiratory distress"),
+    "heartburn": ("dyspepsia", "acid reflux", "gastroesophageal reflux"),
+    "stomach pain": ("abdominal pain", "epigastric pain", "gastric pain"),
+    "diarrhea": ("diarrhoea",),
+    "diarrhoea": ("diarrhea",),
+    "swelling": ("oedema", "edema", "angioedema"),
+    "nosebleed": ("epistaxis",),
+    "muscle pain": ("myalgia",),
+    "muscle ache": ("myalgia",),
+    "joint pain": ("arthralgia",),
+    "itching": ("pruritus",),
+    "rash": ("erythema", "urticaria", "maculopapular"),
+    "hives": ("urticaria",),
+    "dizziness": ("vertigo", "lightheadedness"),
+    "vomiting": ("emesis",),
+    "emesis": ("vomiting",),
+    "dyspepsia": ("heartburn", "indigestion"),
+    "epistaxis": ("nosebleed",),
+    "myalgia": ("muscle pain",),
+    "arthralgia": ("joint pain",),
+    "pruritus": ("itching",),
+    "urticaria": ("hives", "rash"),
+    "syncope": ("fainting",),
+    "dyspnea": ("shortness of breath", "difficulty breathing"),
+    "dyspnoea": ("shortness of breath", "difficulty breathing"),
+    "fatigue": ("asthenia", "malaise"),
+    "hair loss": ("alopecia",),
+    "high blood pressure": ("hypertension",),
+    "low blood pressure": ("hypotension",),
+    "fainting": ("syncope",),
+    "bleeding": ("haemorrhage", "hemorrhage"),
+    "constipation": ("obstipation",),
+    "headache": ("cephalalgia",),
+}
+
+
+def compute_disproportionality(
+    a: int, drug_total: int, event_total: int, faers_total: int
+) -> dict[str, float | bool] | None:
+    if a <= 0 or drug_total <= a or event_total <= a or faers_total <= 0:
+        return None
+    b = drug_total - a
+    c = event_total - a
+    d = faers_total - a - b - c
+    if b <= 0 or c <= 0 or d <= 0:
+        return None
+    n = a + b + c + d
+    prr = (a / (a + b)) / (c / (c + d))
+    denom = (a + b) * (c + d) * (a + c) * (b + d)
+    if denom <= 0:
+        return None
+    yates_num = max(0.0, abs(a * d - b * c) - (n / 2.0))
+    chi2 = (n * (yates_num**2)) / denom
+    ror = (a * d) / (b * c)
+    se = math.sqrt((1.0 / a) + (1.0 / b) + (1.0 / c) + (1.0 / d))
+    ln_ror = math.log(ror)
+    z = 1.959963984540054
+    ror_ci_low = math.exp(ln_ror - z * se)
+    ror_ci_high = math.exp(ln_ror + z * se)
+    expected = ((a + b) * (a + c)) / n
+    ic = math.log2((a + 0.5) / (expected + 0.5))
+    ic_025 = ic - (3.3 * ((a + 0.5) ** -0.5)) - (2.0 * ((a + 0.5) ** -1.5))
+    return {
+        "prr": round(prr, 2),
+        "chi2": round(chi2, 2),
+        "ror": round(ror, 2),
+        "ror_ci_low": round(ror_ci_low, 2),
+        "ror_ci_high": round(ror_ci_high, 2),
+        "ic_025": round(ic_025, 2),
+        "is_disproportionality_signal": (a >= 3)
+        and (prr >= 2.0)
+        and (chi2 >= 4.0)
+        and (ror_ci_low > 1.0),
+    }
+
+
+def classify_pubmed_evidence(pub_types: list[str]) -> tuple[str, bool]:
+    lower = [str(p).strip().lower() for p in pub_types if p]
+    retracted = any(
+        "retracted publication" in p or "retraction of publication" in p for p in lower
+    )
+    if any("meta-analysis" in p or "systematic review" in p for p in lower):
+        return "Meta-Analysis / Systematic Review", retracted
+    if any("randomized controlled trial" in p for p in lower):
+        return "Randomized Controlled Trial", retracted
+    if any("clinical trial" in p for p in lower):
+        return "Clinical Trial", retracted
+    if any("observational study" in p or "cohort" in p or "multicenter study" in p for p in lower):
+        return "Observational / Cohort Study", retracted
+    if any("case reports" in p for p in lower):
+        return "Case Report", retracted
+    if any("review" in p for p in lower):
+        return "Review", retracted
+    return "Journal Article", retracted
+
+
 def _match_symptoms_against_text(
     symptoms: list[str], narrative_parts: list[str | None], faers_terms: list[dict[str, Any]]
 ) -> list[str]:
@@ -1070,11 +1169,24 @@ def _match_symptoms_against_text(
             for term in faers_names
             if term
         )
+        via_syn: str | None = None
+        if not in_label and not in_faers:
+            for syn in SYMPTOM_SYNONYMS.get(clean, ()):
+                syn_label = _contains_word_phrase(combined_label, syn)
+                syn_faers = any(
+                    _contains_word_phrase(term, syn) or _contains_word_phrase(syn, term)
+                    for term in faers_names
+                    if term
+                )
+                if syn_label or syn_faers:
+                    in_label, in_faers, via_syn = syn_label, syn_faers, syn
+                    break
         if in_label or in_faers:
             sources = [
                 name for name, found in (("FDA label", in_label), ("FAERS", in_faers)) if found
             ]
-            matched.append(f"{clean} ({' & '.join(sources)})")
+            via = f" [via {via_syn}]" if via_syn else ""
+            matched.append(f"{clean}{via} ({' & '.join(sources)})")
     return matched
 
 
@@ -1103,12 +1215,13 @@ def _drug_safety(med: str, symptoms: list[str], cache: LiteCache) -> dict[str, A
         if results:
             rec = results[0]
             break
+    faers_search = " AND ".join(
+        f'patient.drug.medicinalproduct:"{t}"' for t in (ingredients or [med])
+    )
     faers_data = _http_get_json(
         "https://api.fda.gov/drug/event.json",
         {
-            "search": " AND ".join(
-                f'patient.drug.medicinalproduct:"{t}"' for t in (ingredients or [med])
-            ),
+            "search": faers_search,
             "count": "patient.reaction.reactionmeddrapt.exact",
             "limit": 6,
         },
@@ -1118,6 +1231,86 @@ def _drug_safety(med: str, symptoms: list[str], cache: LiteCache) -> dict[str, A
         {"term": r["term"], "count": r["count"]}
         for r in (faers_data or {}).get("results") or []
     ]
+    if faers:
+        drug_meta = _http_get_json(
+            "https://api.fda.gov/drug/event.json", {"search": faers_search, "limit": 1}, cache
+        )
+        global_meta = _http_get_json("https://api.fda.gov/drug/event.json", {"limit": 1}, cache)
+        bg_data = _http_get_json(
+            "https://api.fda.gov/drug/event.json",
+            {"count": "patient.reaction.reactionmeddrapt.exact", "limit": 1000},
+            cache,
+        )
+        drug_total = int(((drug_meta or {}).get("meta") or {}).get("results", {}).get("total") or 0)
+        faers_total = int(
+            ((global_meta or {}).get("meta") or {}).get("results", {}).get("total") or 0
+        )
+        bg_map = {
+            str(r["term"]).upper(): int(r["count"])
+            for r in (bg_data or {}).get("results") or []
+            if r.get("term") and r.get("count") is not None
+        }
+        if drug_total > 0 and faers_total > drug_total and bg_map:
+            for sig in faers:
+                stats = compute_disproportionality(
+                    int(sig["count"]),
+                    drug_total,
+                    bg_map.get(str(sig["term"]).upper(), 0),
+                    faers_total,
+                )
+                if stats:
+                    sig.update(stats)
+
+    drug_classes: list[str] = []
+    pgx_guidance: list[dict[str, Any]] = []
+    if norm.get("rxcui"):
+        rxcui = str(norm["rxcui"])
+        cls_data = _http_get_json(
+            "https://rxnav.nlm.nih.gov/REST/rxclass/class/byRxcui.json",
+            {"rxcui": rxcui, "relaSource": "FDASPL"},
+            cache,
+        )
+        for entry in (cls_data or {}).get("rxclassDrugInfoList", {}).get("rxclassDrugInfo") or []:
+            item = entry.get("rxclassMinConceptItem") or {}
+            cname = str(item.get("className") or "").strip()
+            ctype = str(item.get("classType") or "").upper()
+            if cname and ctype in {"EPC", "MOA", ""} and cname not in drug_classes:
+                drug_classes.append(cname)
+            if len(drug_classes) >= 6:
+                break
+
+        cpic_data = _http_get_json(
+            "https://api.cpicpgx.org/v1/pair",
+            {
+                "drugid": f"eq.RxNorm:{rxcui}",
+                "removed": "eq.false",
+                "select": "genesymbol,cpiclevel,guidelineid,citations,guideline(name,url)",
+            },
+            cache,
+        )
+        if isinstance(cpic_data, list):
+            seen_pgx: set[tuple[str, str]] = set()
+            for row in cpic_data:
+                if not isinstance(row, dict):
+                    continue
+                gene = str(row.get("genesymbol") or "").strip()
+                level = str(row.get("cpiclevel") or "").strip()
+                if not gene or level.upper() not in {"A", "A/B", "B"}:
+                    continue
+                if (gene.upper(), level.upper()) in seen_pgx:
+                    continue
+                seen_pgx.add((gene.upper(), level.upper()))
+                guide = row.get("guideline") if isinstance(row.get("guideline"), dict) else {}
+                pgx_guidance.append(
+                    {
+                        "gene": gene,
+                        "cpic_level": level,
+                        "guideline_name": guide.get("name"),
+                        "guideline_url": guide.get("url"),
+                        "citations": [str(c) for c in (row.get("citations") or []) if c][:4],
+                    }
+                )
+
     label = rec or {}
     boxed = _clean_label_text(label.get("boxed_warning"), 700)
     warn_raw = label.get("warnings_and_cautions") or label.get("warnings") or []
@@ -1132,6 +1325,8 @@ def _drug_safety(med: str, symptoms: list[str], cache: LiteCache) -> dict[str, A
         "boxed_warning": boxed,
         "warnings_excerpt": warnings,
         "special_populations": _special_populations(label),
+        "drug_classes": drug_classes,
+        "pgx_guidance": pgx_guidance,
         "faers_top_reactions": faers,
         "symptom_label_matches": symptom_matches,
         "faers_caveat": FAERS_CAVEAT,
@@ -1164,12 +1359,18 @@ def _trials(
         ident = ps.get("identificationModule") or {}
         nct = ident.get("nctId")
         if nct:
+            design = ps.get("designModule") or {}
+            elig = ps.get("eligibilityModule") or {}
             out.append(
                 {
                     "nct_id": nct,
                     "title": ident.get("briefTitle") or nct,
                     "status": (ps.get("statusModule") or {}).get("overallStatus"),
-                    "phases": (ps.get("designModule") or {}).get("phases") or [],
+                    "phases": design.get("phases") or [],
+                    "study_type": design.get("studyType"),
+                    "sex": elig.get("sex"),
+                    "min_age": elig.get("minimumAge"),
+                    "max_age": elig.get("maximumAge"),
                     "url": f"https://clinicaltrials.gov/study/{nct}",
                 }
             )
@@ -1207,12 +1408,17 @@ def _pubmed(query: str, limit: int, cache: LiteCache) -> list[dict[str, Any]]:
     for pmid in ids:
         item = res.get(pmid)
         if isinstance(item, dict):
+            pub_types = [str(pt) for pt in (item.get("pubtype") or [])]
+            ev_level, retracted = classify_pubmed_evidence(pub_types)
             out.append(
                 {
                     "pmid": pmid,
                     "title": str(item.get("title") or "").rstrip("."),
                     "journal": item.get("source"),
                     "pub_date": item.get("pubdate"),
+                    "pub_types": pub_types,
+                    "evidence_level": ev_level,
+                    "is_retracted": retracted,
                     "url": f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/",
                 }
             )
@@ -1304,6 +1510,10 @@ def main() -> int:
         for d in drugs:
             if d["normalized"].get("rxcui"):
                 reg.append(f"RxCUI:{d['normalized']['rxcui']}")
+            for g in d.get("pgx_guidance") or []:
+                for pmid in g.get("citations") or []:
+                    if str(pmid).isdigit():
+                        reg.append(f"PMID:{pmid}")
         for t in trials:
             reg.append(t["nct_id"])
         for a in articles:

@@ -5,6 +5,7 @@ import type {
   CoMedicationMention,
   FDADrugSafetyReport,
   NormalizedDrug,
+  PharmacogenomicGuidance,
   PubMedArticle,
   SpecialPopulations,
   ToolTraceEntry,
@@ -159,33 +160,199 @@ function mentionTerms(r: FDADrugSafetyReport): string[] {
   return out;
 }
 
+const CLASS_TERM_ALIASES: Array<[string, string[]]> = [
+  ["nonsteroidal anti-inflammatory", ["nsaid", "nsaids", "nonsteroidal anti-inflammatory"]],
+  ["selective serotonin reuptake inhibitor", ["ssri", "ssris", "serotonergic"]],
+  ["serotonin and norepinephrine reuptake inhibitor", ["snri", "snris", "serotonergic"]],
+  ["monoamine oxidase inhibitor", ["maoi", "maois", "monoamine oxidase inhibitor"]],
+  ["vitamin k antagonist", ["anticoagulant", "anticoagulants", "vitamin k antagonist"]],
+  ["factor xa inhibitor", ["anticoagulant", "anticoagulants", "factor xa inhibitor"]],
+  ["direct thrombin inhibitor", ["anticoagulant", "anticoagulants"]],
+  ["platelet aggregation inhibitor", ["antiplatelet", "antiplatelets"]],
+  ["angiotensin converting enzyme inhibitor", ["ace inhibitor", "ace inhibitors"]],
+  ["angiotensin receptor blocker", ["arb", "arbs", "angiotensin receptor blocker"]],
+  ["beta-adrenergic blocker", ["beta blocker", "beta blockers", "beta-blocker"]],
+  ["hmg-coa reductase inhibitor", ["statin", "statins", "hmg-coa reductase inhibitor"]],
+  ["proton pump inhibitor", ["proton pump inhibitor", "proton pump inhibitors", "ppi"]],
+];
+
+export function expandClassTerms(drugClasses: string[] | undefined): string[] {
+  const out: string[] = [];
+  for (const clsName of drugClasses ?? []) {
+    const norm = String(clsName).toLowerCase().split(/\s+/).filter(Boolean).join(" ");
+    if (!norm) continue;
+    if (norm.length >= 4 && !out.includes(norm)) out.push(norm);
+    for (const [prefix, aliases] of CLASS_TERM_ALIASES) {
+      if (norm.includes(prefix)) {
+        for (const a of aliases) {
+          if (!out.includes(a)) out.push(a);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+const SYMPTOM_SYNONYMS: Record<string, string[]> = {
+  "shortness of breath": ["dyspnea", "dyspnoea", "breathlessness"],
+  "difficulty breathing": ["dyspnea", "dyspnoea", "respiratory distress"],
+  heartburn: ["dyspepsia", "acid reflux", "gastroesophageal reflux"],
+  "stomach pain": ["abdominal pain", "epigastric pain", "gastric pain"],
+  diarrhea: ["diarrhoea"],
+  diarrhoea: ["diarrhea"],
+  swelling: ["oedema", "edema", "angioedema"],
+  nosebleed: ["epistaxis"],
+  "muscle pain": ["myalgia"],
+  "muscle ache": ["myalgia"],
+  "joint pain": ["arthralgia"],
+  itching: ["pruritus"],
+  rash: ["erythema", "urticaria", "maculopapular"],
+  hives: ["urticaria"],
+  dizziness: ["vertigo", "lightheadedness"],
+  vomiting: ["emesis"],
+  emesis: ["vomiting"],
+  dyspepsia: ["heartburn", "indigestion"],
+  epistaxis: ["nosebleed"],
+  myalgia: ["muscle pain"],
+  arthralgia: ["joint pain"],
+  pruritus: ["itching"],
+  urticaria: ["hives", "rash"],
+  syncope: ["fainting"],
+  dyspnea: ["shortness of breath", "difficulty breathing"],
+  dyspnoea: ["shortness of breath", "difficulty breathing"],
+  fatigue: ["asthenia", "malaise"],
+  "hair loss": ["alopecia"],
+  "high blood pressure": ["hypertension"],
+  "low blood pressure": ["hypotension"],
+  fainting: ["syncope"],
+  bleeding: ["haemorrhage", "hemorrhage"],
+  constipation: ["obstipation"],
+  headache: ["cephalalgia"],
+};
+
+export function classifyPubMedEvidence(pubTypes: string[]): {
+  evidenceLevel: string;
+  isRetracted: boolean;
+} {
+  const lower = pubTypes.map((p) => String(p).trim().toLowerCase()).filter(Boolean);
+  const isRetracted = lower.some(
+    (p) => p.includes("retracted publication") || p.includes("retraction of publication"),
+  );
+  if (lower.some((p) => p.includes("meta-analysis") || p.includes("systematic review"))) {
+    return { evidenceLevel: "Meta-Analysis / Systematic Review", isRetracted };
+  }
+  if (lower.some((p) => p.includes("randomized controlled trial"))) {
+    return { evidenceLevel: "Randomized Controlled Trial", isRetracted };
+  }
+  if (lower.some((p) => p.includes("clinical trial"))) {
+    return { evidenceLevel: "Clinical Trial", isRetracted };
+  }
+  if (lower.some((p) => p.includes("observational study") || p.includes("cohort") || p.includes("multicenter study"))) {
+    return { evidenceLevel: "Observational / Cohort Study", isRetracted };
+  }
+  if (lower.some((p) => p.includes("case reports"))) {
+    return { evidenceLevel: "Case Report", isRetracted };
+  }
+  if (lower.some((p) => p.includes("review"))) {
+    return { evidenceLevel: "Review", isRetracted };
+  }
+  return { evidenceLevel: "Journal Article", isRetracted };
+}
+
+export function computeDisproportionality(
+  a: number,
+  drugTotal: number,
+  eventTotal: number,
+  faersTotal: number,
+): {
+  prr: number;
+  chi2: number;
+  ror: number;
+  ror_ci_low: number;
+  ror_ci_high: number;
+  ic_025: number;
+  is_disproportionality_signal: boolean;
+} | null {
+  if (a <= 0 || drugTotal <= a || eventTotal <= a || faersTotal <= 0) return null;
+  const b = drugTotal - a;
+  const c = eventTotal - a;
+  const d = faersTotal - a - b - c;
+  if (b <= 0 || c <= 0 || d <= 0) return null;
+
+  const n = a + b + c + d;
+  const prr = a / (a + b) / (c / (c + d));
+  const denom = (a + b) * (c + d) * (a + c) * (b + d);
+  if (denom <= 0) return null;
+  const yates = Math.max(0, Math.abs(a * d - b * c) - n / 2);
+  const chi2 = (n * yates * yates) / denom;
+
+  const ror = (a * d) / (b * c);
+  const se = Math.sqrt(1 / a + 1 / b + 1 / c + 1 / d);
+  const z = 1.959963984540054;
+  const lnRor = Math.log(ror);
+  const rorCiLow = Math.exp(lnRor - z * se);
+  const rorCiHigh = Math.exp(lnRor + z * se);
+
+  const expected = ((a + b) * (a + c)) / n;
+  const ic = Math.log2((a + 0.5) / (expected + 0.5));
+  const ic025 = ic - 3.3 * (a + 0.5) ** -0.5 - 2 * (a + 0.5) ** -1.5;
+
+  const round2 = (x: number) => Math.round(x * 100) / 100;
+  return {
+    prr: round2(prr),
+    chi2: round2(chi2),
+    ror: round2(ror),
+    ror_ci_low: round2(rorCiLow),
+    ror_ci_high: round2(rorCiHigh),
+    ic_025: round2(ic025),
+    is_disproportionality_signal: a >= 3 && prr >= 2 && chi2 >= 4 && rorCiLow > 1,
+  };
+}
+
 export function findCoMedicationMentions(
   reports: FDADrugSafetyReport[],
   sections: LabelSections[],
 ): CoMedicationMention[][] {
   const terms = reports.map(mentionTerms);
+  const classTerms = reports.map((r) => expandClassTerms(r.drug_classes));
   const display = (r: FDADrugSafetyReport) => r.normalized.ingredient_name ?? r.query;
   return reports.map((report, i) => {
     const own = new Set(terms[i]);
+    const ownClasses = new Set(classTerms[i]);
     const found: CoMedicationMention[] = [];
     reports.forEach((other, j) => {
       if (i === j) return;
       for (const section of LABEL_SECTIONS) {
         const text = sections[i]?.[section] ?? "";
         if (!text) continue;
+        let hit: { term: string; excerpt: string; matchType: "direct" | "class" } | null = null;
         for (const term of terms[j]) {
           if (own.has(term)) continue; // shared ingredient (e.g. two acetaminophen products)
           const pattern = new RegExp(`(?<![a-z0-9])${escapeRegex(term)}(?![a-z0-9])`, "i");
           if (pattern.test(text)) {
-            found.push({
-              label_drug: display(report),
-              mentioned_drug: display(other),
-              matched_term: term,
-              section,
-              excerpt: mentionExcerpt(text, pattern),
-            });
+            hit = { term, excerpt: mentionExcerpt(text, pattern), matchType: "direct" };
             break;
           }
+        }
+        if (!hit) {
+          for (const cterm of classTerms[j]) {
+            if (ownClasses.has(cterm)) continue;
+            const pattern = new RegExp(`(?<![a-z0-9])${escapeRegex(cterm)}(?![a-z0-9])`, "i");
+            if (pattern.test(text)) {
+              hit = { term: cterm, excerpt: mentionExcerpt(text, pattern), matchType: "class" };
+              break;
+            }
+          }
+        }
+        if (hit) {
+          found.push({
+            label_drug: display(report),
+            mentioned_drug: display(other),
+            matched_term: hit.term,
+            section,
+            excerpt: hit.excerpt,
+            match_type: hit.matchType,
+          });
         }
       }
     });
@@ -861,6 +1028,7 @@ export async function lookupDrugSafety(
   const faersSignals: AdverseReactionSignal[] = [];
   const faersTargets = ingredients.length > 0 ? ingredients : drug.query ? [drug.query] : [];
   if (faersTargets.length > 0) {
+    const faersSearch = faersTargets.map((t) => `patient.drug.medicinalproduct:"${t}"`).join(" AND ");
     const faersResp = await cachedGetJson<{
       results?: Array<{ term?: string; count?: number }>;
     }>(
@@ -868,7 +1036,7 @@ export async function lookupDrugSafety(
       "openfda.faers",
       "https://api.fda.gov/drug/event.json",
       {
-        search: faersTargets.map((t) => `patient.drug.medicinalproduct:"${t}"`).join(" AND "),
+        search: faersSearch,
         count: "patient.reaction.reactionmeddrapt.exact",
         limit: 8,
       },
@@ -881,7 +1049,128 @@ export async function lookupDrugSafety(
         faersSignals.push({ term: row.term, report_count: Number(row.count) });
       }
     }
+
+    if (faersSignals.length > 0) {
+      const [drugMeta, globalMeta, bgCounts] = await Promise.all([
+        cachedGetJson<{ meta?: { results?: { total?: number } } }>(
+          db,
+          "openfda.faers_drug_total",
+          "https://api.fda.gov/drug/event.json",
+          { search: faersSearch, limit: 1 },
+          86400,
+          "openfda_faers_stats",
+        ).catch(() => null),
+        cachedGetJson<{ meta?: { results?: { total?: number } } }>(
+          db,
+          "openfda.faers_global_total",
+          "https://api.fda.gov/drug/event.json",
+          { limit: 1 },
+          604800,
+          "openfda_faers_stats",
+        ).catch(() => null),
+        cachedGetJson<{ results?: Array<{ term?: string; count?: number }> }>(
+          db,
+          "openfda.faers_reaction_bg",
+          "https://api.fda.gov/drug/event.json",
+          { count: "patient.reaction.reactionmeddrapt.exact", limit: 1000 },
+          604800,
+          "openfda_faers_stats",
+        ).catch(() => null),
+      ]);
+      if (drugMeta?.trace) traces.push(drugMeta.trace);
+      if (globalMeta?.trace) traces.push(globalMeta.trace);
+      if (bgCounts?.trace) traces.push(bgCounts.trace);
+      const drugTotal = Number(drugMeta?.data?.meta?.results?.total ?? 0);
+      const faersTotal = Number(globalMeta?.data?.meta?.results?.total ?? 0);
+      const bgMap = new Map<string, number>();
+      for (const r of bgCounts?.data?.results ?? []) {
+        if (r.term && r.count !== undefined) bgMap.set(r.term.toUpperCase(), Number(r.count));
+      }
+      if (drugTotal > 0 && faersTotal > drugTotal && bgMap.size > 0) {
+        for (const sig of faersSignals) {
+          const stats = computeDisproportionality(
+            sig.report_count,
+            drugTotal,
+            bgMap.get(sig.term.toUpperCase()) ?? 0,
+            faersTotal,
+          );
+          if (stats) Object.assign(sig, stats);
+        }
+      }
+    }
   }
+
+  const [drugClasses, pgxGuidance] = await (async (): Promise<
+    [string[], PharmacogenomicGuidance[]]
+  > => {
+    if (!drug.rxcui) return [[], []];
+    const [clsRes, pgxRes] = await Promise.all([
+      cachedGetJson<{
+        rxclassDrugInfoList?: {
+          rxclassDrugInfo?: Array<{ rxclassMinConceptItem?: { className?: string; classType?: string } }>;
+        };
+      }>(
+        db,
+        "rxclass.fdaspl",
+        "https://rxnav.nlm.nih.gov/REST/rxclass/class/byRxcui.json",
+        { rxcui: drug.rxcui, relaSource: "FDASPL" },
+        604800,
+        "rxclass_fdaspl",
+      ).catch(() => null),
+      cachedGetJson<
+        Array<{
+          genesymbol?: string;
+          cpiclevel?: string;
+          citations?: string[] | null;
+          guideline?: { name?: string; url?: string } | null;
+        }>
+      >(
+        db,
+        "cpic.pair",
+        "https://api.cpicpgx.org/v1/pair",
+        {
+          drugid: `eq.RxNorm:${drug.rxcui}`,
+          removed: "eq.false",
+          select: "genesymbol,cpiclevel,guidelineid,citations,guideline(name,url)",
+        },
+        604800,
+        "cpic_pgx",
+      ).catch(() => null),
+    ]);
+    if (clsRes?.trace && clsRes.trace.status !== "error") traces.push(clsRes.trace);
+    if (pgxRes?.trace && pgxRes.trace.status !== "error") traces.push(pgxRes.trace);
+
+    const classes: string[] = [];
+    for (const entry of clsRes?.data?.rxclassDrugInfoList?.rxclassDrugInfo ?? []) {
+      const item = entry.rxclassMinConceptItem;
+      const name = String(item?.className ?? "").trim();
+      const ctype = String(item?.classType ?? "").toUpperCase();
+      if (name && (!ctype || ctype === "EPC" || ctype === "MOA") && !classes.includes(name)) {
+        classes.push(name);
+      }
+      if (classes.length >= 6) break;
+    }
+
+    const pgx: PharmacogenomicGuidance[] = [];
+    const seenPgx = new Set<string>();
+    const rows = Array.isArray(pgxRes?.data) ? pgxRes.data : [];
+    for (const row of rows) {
+      const gene = String(row.genesymbol ?? "").trim();
+      const level = String(row.cpiclevel ?? "").trim();
+      if (!gene || !["A", "A/B", "B"].includes(level.toUpperCase())) continue;
+      const key = `${gene.toUpperCase()}|${level.toUpperCase()}`;
+      if (seenPgx.has(key)) continue;
+      seenPgx.add(key);
+      pgx.push({
+        gene,
+        cpic_level: level,
+        guideline_name: row.guideline?.name ?? null,
+        guideline_url: row.guideline?.url ?? null,
+        citations: (row.citations ?? []).map(String).filter(Boolean).slice(0, 4),
+      });
+    }
+    return [classes, pgx];
+  })();
 
   const boxed = excerpt(labelRecord?.boxed_warning, 700);
   const warningsList = [
@@ -915,13 +1204,29 @@ export async function lookupDrugSafety(
   for (const sym of symptoms) {
     const clean = normalizeSymptomText(sym);
     if (!clean) continue;
-    const inLabel = containsWordPhrase(combinedLabel, clean);
-    const inFaers = faersNames.some(
+    let inLabel = containsWordPhrase(combinedLabel, clean);
+    let inFaers = faersNames.some(
       (term) => containsWordPhrase(term, clean) || containsWordPhrase(clean, term),
     );
+    let viaSyn: string | null = null;
+    if (!inLabel && !inFaers) {
+      for (const syn of SYMPTOM_SYNONYMS[clean] ?? []) {
+        const synLabel = containsWordPhrase(combinedLabel, syn);
+        const synFaers = faersNames.some(
+          (term) => containsWordPhrase(term, syn) || containsWordPhrase(syn, term),
+        );
+        if (synLabel || synFaers) {
+          inLabel = synLabel;
+          inFaers = synFaers;
+          viaSyn = syn;
+          break;
+        }
+      }
+    }
     if (inLabel || inFaers) {
       const tags = [inLabel ? "FDA label" : null, inFaers ? "FAERS" : null].filter(Boolean);
-      symptomMatches.push(`${clean} (${tags.join(" & ")})`);
+      const via = viaSyn ? ` [via ${viaSyn}]` : "";
+      symptomMatches.push(`${clean}${via} (${tags.join(" & ")})`);
     }
   }
 
@@ -949,6 +1254,8 @@ export async function lookupDrugSafety(
       symptom_label_matches: symptomMatches,
       faers_caveat: FAERS_CAVEAT,
       source_urls: sourceUrls,
+      drug_classes: drugClasses,
+      pgx_guidance: pgxGuidance,
       notes: labelRecord
         ? null
         : faersSignals.length > 0
@@ -988,10 +1295,16 @@ export async function searchClinicalTrials(
     protocolSection?: {
       identificationModule?: { nctId?: string; briefTitle?: string; officialTitle?: string };
       statusModule?: { overallStatus?: string };
-      designModule?: { phases?: string[] };
+      designModule?: { phases?: string[]; studyType?: string };
       conditionsModule?: { conditions?: string[] };
       armsInterventionsModule?: { interventions?: Array<{ name?: string }> };
-      eligibilityModule?: { eligibilityCriteria?: string };
+      eligibilityModule?: {
+        eligibilityCriteria?: string;
+        sex?: string;
+        minimumAge?: string;
+        maximumAge?: string;
+        healthyVolunteers?: boolean;
+      };
       contactsLocationsModule?: {
         locations?: Array<{ facility?: string; city?: string; country?: string }>;
       };
@@ -1023,8 +1336,10 @@ export async function searchClinicalTrials(
     const fb = await fetchStudies(CTGOV_FALLBACK_STATUSES);
     if (fb.trace.status !== "error") {
       resp = fb;
-      resp.trace.detail =
-        "No recruiting studies found; showing active (not recruiting) and completed studies.";
+      if ((resp.data?.studies ?? []).length > 0) {
+        resp.trace.detail =
+          "No recruiting studies found; showing active (not recruiting) and completed studies.";
+      }
     }
   }
 
@@ -1037,6 +1352,7 @@ export async function searchClinicalTrials(
       .slice(0, 3)
       .map((l) => [l.facility, l.city, l.country].filter(Boolean).join(", "))
       .filter(Boolean);
+    const elig = ps?.eligibilityModule;
     trials.push({
       nct_id: nctId,
       title: ps?.identificationModule?.briefTitle ?? ps?.identificationModule?.officialTitle ?? nctId,
@@ -1047,8 +1363,14 @@ export async function searchClinicalTrials(
         .slice(0, 5)
         .map((i) => i.name ?? "")
         .filter(Boolean),
+      study_type: ps?.designModule?.studyType ?? null,
+      sex: elig?.sex ?? null,
+      min_age: elig?.minimumAge ?? null,
+      max_age: elig?.maximumAge ?? null,
+      healthy_volunteers:
+        elig?.healthyVolunteers !== undefined ? Boolean(elig.healthyVolunteers) : null,
       eligibility_excerpt: excerpt(
-        ps?.eligibilityModule?.eligibilityCriteria ? [ps.eligibilityModule.eligibilityCriteria] : undefined,
+        elig?.eligibilityCriteria ? [elig.eligibilityCriteria] : undefined,
         360,
       ),
       locations: locs,
@@ -1142,12 +1464,16 @@ export async function searchPubMed(
     const item = resMap[pmid];
     if (!item || typeof item !== "object") continue;
     const doi = item.articleids?.find((a) => a.idtype === "doi")?.value ?? null;
+    const pubTypes = item.pubtype ?? [];
+    const { evidenceLevel, isRetracted } = classifyPubMedEvidence(pubTypes);
     articles.push({
       pmid,
       title: String(item.title ?? `PubMed Article ${pmid}`).replace(/\.$/, ""),
       journal: String(item.fulljournalname ?? item.source ?? "Unknown"),
       pub_date: String(item.pubdate ?? "Unknown"),
-      pub_types: item.pubtype ?? [],
+      pub_types: pubTypes,
+      evidence_level: evidenceLevel,
+      is_retracted: isRetracted,
       authors: (item.authors ?? [])
         .slice(0, 3)
         .map((a) => a.name ?? "")

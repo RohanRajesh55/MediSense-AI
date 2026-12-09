@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from medisense.connectors.text_utils import LABEL_SECTIONS, split_ingredients
+from medisense.connectors.text_utils import LABEL_SECTIONS, expand_class_terms, split_ingredients
 from medisense.schemas import CoMedicationMention, FDADrugSafetyReport
 
 MAX_EXCERPT_CHARS = 280
@@ -60,9 +60,11 @@ def find_co_medication_mentions(
     """
     texts = sections if sections is not None else [r._label_sections for r in reports]
     terms = [_drug_terms(r) for r in reports]
+    class_terms = [expand_class_terms(r.drug_classes) for r in reports]
     results: list[list[CoMedicationMention]] = []
     for i, report in enumerate(reports):
         own = set(terms[i])
+        own_classes = set(class_terms[i])
         found: list[CoMedicationMention] = []
         for j, other in enumerate(reports):
             if i == j:
@@ -71,14 +73,22 @@ def find_co_medication_mentions(
                 text = (texts[i] or {}).get(section, "")
                 if not text:
                     continue
-                hit = None
+                hit: tuple[str, str, str] | None = None
                 for term in terms[j]:
                     if term in own:
                         continue  # shared ingredient (e.g. two acetaminophen products)
                     pattern = _word_pattern(term)
                     if pattern.search(text):
-                        hit = (term, _excerpt_around(text, pattern))
+                        hit = (term, _excerpt_around(text, pattern), "direct")
                         break
+                if hit is None:
+                    for cterm in class_terms[j]:
+                        if cterm in own_classes:
+                            continue  # skip same pharmacologic class duplicates
+                        pattern = _word_pattern(cterm)
+                        if pattern.search(text):
+                            hit = (cterm, _excerpt_around(text, pattern), "class")
+                            break
                 if hit:
                     found.append(
                         CoMedicationMention(
@@ -87,6 +97,7 @@ def find_co_medication_mentions(
                             matched_term=hit[0],
                             section=section,  # type: ignore[arg-type]
                             excerpt=hit[1],
+                            match_type=hit[2],  # type: ignore[arg-type]
                         )
                     )
         results.append(found)

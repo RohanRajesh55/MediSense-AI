@@ -3,7 +3,7 @@
   "name": "io.github.RohanRajesh55/medisense-ai",
   "title": "MediSense Clinical & Medication Evidence MCP",
   "description": "Medication safety via OpenFDA, RxNorm, ClinicalTrials & PubMed with red-flag triage & ID checks.",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "repository": {
     "url": "https://github.com/RohanRajesh55/MediSense-AI",
     "source": "github"
@@ -14,7 +14,7 @@
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "medisense-ai",
-      "version": "2.0.0",
+      "version": "2.1.0",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"

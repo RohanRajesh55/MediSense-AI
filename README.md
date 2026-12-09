@@ -9,7 +9,7 @@
 [![PyPI](https://img.shields.io/pypi/v/medisense-ai?style=flat-square&color=0F766E)](https://pypi.org/project/medisense-ai/)
 [![Glama MCP](https://glama.ai/mcp/servers/RohanRajesh55/MediSense-AI/badges/score.svg)](https://glama.ai/mcp/servers/RohanRajesh55/MediSense-AI)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0F766E?style=flat-square)](LICENSE)
-[![Release](https://img.shields.io/github/v/release/RohanRajesh55/MediSense-AI?style=flat-square&color=0F766E)](https://github.com/RohanRajesh55/MediSense-AI/releases/tag/v2.0.0)
+[![Release](https://img.shields.io/github/v/release/RohanRajesh55/MediSense-AI?style=flat-square&color=0F766E)](https://github.com/RohanRajesh55/MediSense-AI/releases/tag/v2.1.0)
 [![CI](https://img.shields.io/github/actions/workflow/status/RohanRajesh55/MediSense-AI/ci.yml?branch=main&style=flat-square)](https://github.com/RohanRajesh55/MediSense-AI/actions)
 [![Good First Issues](https://img.shields.io/github/issues/RohanRajesh55/MediSense-AI/good%20first%20issue?style=flat-square&label=good%20first%20issues&color=0F766E)](https://github.com/RohanRajesh55/MediSense-AI/issues?q=is%3Aopen+label%3A%22good+first+issue%22)
 
@@ -18,7 +18,7 @@
 - **Official MCP Registry:** `io.github.RohanRajesh55/medisense-ai` ([server.json](server.json))
 - **Agensi Skill Marketplace:** [MediSense Evidence Brief on Agensi](https://www.agensi.io/skills/medisense-evidence-brief)
 - **Glama MCP Listing:** [https://glama.ai/mcp/servers/RohanRajesh55/MediSense-AI](https://glama.ai/mcp/servers/RohanRajesh55/MediSense-AI)
-- **Skill ZIP Release (`v2.0.0`):** [medisense-evidence-brief.zip](https://github.com/RohanRajesh55/MediSense-AI/releases/tag/v2.0.0)
+- **Skill ZIP Release (`v2.1.0`):** [medisense-evidence-brief.zip](https://github.com/RohanRajesh55/MediSense-AI/releases/tag/v2.1.0)
 
 <p align="center">
   <img src="docs/social-preview.png" alt="MediSense-AI overview card" width="760" />
@@ -178,7 +178,8 @@ MediSense-AI/
 ├── src/medisense/                 # Python library, FastAPI & MCP server (medisense-mcp)
 ├── skills/medisense-evidence-brief/  # Portable zero-dep SKILL.md bundle
 ├── scripts/validate_skill.py      # Frontmatter/link/security validator & ZIP packager
-├── evals/                         # 58-vignette regression & safety suite
+├── evals/                         # 60-vignette regression, ablation & safety suite
+├── paper/                         # JOSS manuscript & BibTeX references
 └── tests/                         # Python unit, mocked HTTP, FastAPI, MCP & parity tests
 ```
 
