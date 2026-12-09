@@ -277,3 +277,88 @@ async def test_openfda_429_and_network_error_not_hidden_as_empty() -> None:
         await OpenFDAConnector(RaisingClient(cache=SQLiteTTLCache(":memory:"))).lookup_drug_safety(
             drug
         )
+
+
+def test_ncbi_pacing_applies_even_with_injected_http_client(monkeypatch) -> None:
+    from medisense.connectors.base import (
+        NCBI_HOST,
+        NCBI_INTERVAL_NO_KEY,
+        NCBI_INTERVAL_WITH_KEY,
+    )
+
+    hc = httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200)))
+    monkeypatch.delenv("PUBMED_API_KEY", raising=False)
+    client = CachedAPIClient(cache=SQLiteTTLCache(":memory:"), http_client=hc)
+    assert client._rate_limiter._intervals[NCBI_HOST] == NCBI_INTERVAL_NO_KEY
+
+    monkeypatch.setenv("PUBMED_API_KEY", "test-key")
+    keyed = CachedAPIClient(cache=SQLiteTTLCache(":memory:"), http_client=hc)
+    assert keyed._rate_limiter._intervals[NCBI_HOST] == NCBI_INTERVAL_WITH_KEY
+
+
+async def test_ncbi_pacing_spaces_consecutive_eutils_calls(monkeypatch) -> None:
+    from medisense.connectors import base
+
+    sleeps: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+
+    monkeypatch.setattr(base.asyncio, "sleep", fake_sleep)
+    limiter = base.HostRateLimiter({base.NCBI_HOST: 0.34})
+    await limiter.wait("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi")
+    await limiter.wait("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi")
+    await limiter.wait("https://api.fda.gov/drug/label.json")
+    assert len(sleeps) == 1 and 0 < sleeps[0] <= 0.34
+
+
+async def test_pubmed_api_key_is_sent_but_never_traced_or_cached() -> None:
+    from medisense.connectors.base import HostRateLimiter
+    from medisense.connectors.pubmed import PubMedConnector
+
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        if request.url.path.endswith("esearch.fcgi"):
+            return httpx.Response(200, json={"esearchresult": {"idlist": ["38001122"]}})
+        return httpx.Response(
+            200, json={"result": {"38001122": {"title": "A study.", "source": "J"}}}
+        )
+
+    cache = SQLiteTTLCache(":memory:")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as hc:
+        client = CachedAPIClient(cache=cache, http_client=hc, rate_limiter=HostRateLimiter())
+        connector = PubMedConnector(client, api_key="SECRET-NCBI-KEY", email="dev@example.org")
+        articles, traces = await connector.search_articles("aspirin")
+
+    assert [a.pmid for a in articles] == ["38001122"]
+    assert all("api_key=SECRET-NCBI-KEY" in url for url in seen)
+    assert all("SECRET" not in t.endpoint for t in traces)
+    assert all("dev%40example.org" in t.endpoint for t in traces)
+
+
+async def test_retry_after_header_is_honored_on_429(monkeypatch) -> None:
+    from medisense.connectors import base
+
+    sleeps: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+
+    monkeypatch.setattr(base.asyncio, "sleep", fake_sleep)
+    attempts = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        attempts["n"] += 1
+        if attempts["n"] == 1:
+            return httpx.Response(429, headers={"Retry-After": "2"}, json={})
+        return httpx.Response(200, json={"ok": True})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as hc:
+        client = CachedAPIClient(
+            cache=SQLiteTTLCache(":memory:"), http_client=hc, rate_limiter=base.HostRateLimiter()
+        )
+        data, trace = await client.get_json("t", "https://eutils.ncbi.nlm.nih.gov/x")
+    assert data == {"ok": True} and trace.status == "ok"
+    assert sleeps == [2.0]

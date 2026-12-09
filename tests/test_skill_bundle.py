@@ -185,3 +185,86 @@ def test_lite_symptom_matches_require_word_boundaries(monkeypatch) -> None:
         "nausea (FDA label & FAERS)",
     ]
 
+
+
+def _load_lite():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("medisense_lite_ncbi", LITE_CLI)
+    assert spec and spec.loader
+    lite = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(lite)
+    return lite
+
+
+class _FakeResp:
+    def __init__(self, payload) -> None:
+        self._raw = json.dumps(payload).encode("utf-8")
+
+    def read(self) -> bytes:
+        return self._raw
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc) -> None:
+        return None
+
+
+def test_lite_retries_429_honoring_retry_after(monkeypatch) -> None:
+    import email.message
+    import urllib.error
+
+    lite = _load_lite()
+    sleeps: list[float] = []
+    monkeypatch.setattr(lite.time, "sleep", lambda d: sleeps.append(d))
+    calls = {"n": 0}
+
+    def fake_urlopen(req, timeout=0):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            hdrs = email.message.Message()
+            hdrs["Retry-After"] = "1"
+            raise urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", hdrs, None)
+        return _FakeResp({"ok": True})
+
+    monkeypatch.setattr(lite.urllib.request, "urlopen", fake_urlopen)
+    assert lite._http_get_json("https://api.fda.gov/drug/label.json", {"limit": 1}) == {"ok": True}
+    assert calls["n"] == 2
+    assert sleeps == [1.0]
+
+
+def test_lite_paces_ncbi_and_sends_api_key_without_caching_it(monkeypatch) -> None:
+    lite = _load_lite()
+    monkeypatch.setenv("PUBMED_API_KEY", "SECRET-NCBI-KEY")
+    monkeypatch.setenv("PUBMED_EMAIL", "dev@example.org")
+    sleeps: list[float] = []
+    monkeypatch.setattr(lite.time, "sleep", lambda d: sleeps.append(d))
+    urls: list[str] = []
+
+    def fake_urlopen(req, timeout=0):
+        urls.append(req.full_url)
+        if "esearch" in req.full_url:
+            return _FakeResp({"esearchresult": {"idlist": ["38001122"]}})
+        return _FakeResp({"result": {"38001122": {"title": "A study.", "source": "J"}}})
+
+    monkeypatch.setattr(lite.urllib.request, "urlopen", fake_urlopen)
+
+    class MemCache:
+        def __init__(self) -> None:
+            self.keys: list[str] = []
+
+        def get(self, url):
+            return None
+
+        def set(self, url, val, ttl=0):
+            self.keys.append(url)
+
+    cache = MemCache()
+    articles = lite._pubmed('"aspirin"', 3, cache)
+    assert [a["pmid"] for a in articles] == ["38001122"]
+    assert len(urls) == 2
+    assert all("api_key=SECRET-NCBI-KEY" in u and "dev%40example.org" in u for u in urls)
+    assert cache.keys and all("SECRET" not in k for k in cache.keys)
+    # The second E-utilities call is spaced at the 10 req/s keyed rate.
+    assert len(sleeps) == 1 and 0 < sleeps[0] <= lite.NCBI_INTERVAL_WITH_KEY

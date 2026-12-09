@@ -12,6 +12,48 @@ import type {
 const USER_AGENT = "MediSense-AI/2.0 (+https://github.com/RohanRajesh55/MediSense-AI)";
 const PUBMED_EMAIL = "medisense-oss@users.noreply.github.com";
 
+// NCBI E-utilities allow 3 req/s without an API key and 10 req/s with PUBMED_API_KEY.
+export const NCBI_INTERVAL_NO_KEY_MS = 340;
+export const NCBI_INTERVAL_WITH_KEY_MS = 110;
+const MAX_RETRY_AFTER_MS = 2000;
+// Query parameters that must never appear in cache keys or tool traces.
+const SECRET_PARAMS = new Set(["api_key"]);
+
+export interface PubMedOptions {
+  apiKey?: string;
+  email?: string;
+}
+
+interface FetchOptions {
+  /** Minimum spacing between live calls to this host within the isolate. */
+  minIntervalMs?: number;
+}
+
+// Per-isolate pacing chain: concurrent requests to the same host queue behind each other.
+const hostQueues = new Map<string, { last: number; chain: Promise<void> }>();
+
+async function paceHost(host: string, minIntervalMs: number): Promise<void> {
+  if (minIntervalMs <= 0) return;
+  const state = hostQueues.get(host) ?? { last: 0, chain: Promise.resolve() };
+  hostQueues.set(host, state);
+  const turn = state.chain.then(async () => {
+    const wait = state.last + minIntervalMs - Date.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    state.last = Date.now();
+  });
+  state.chain = turn.catch(() => undefined);
+  await turn;
+}
+
+function retryDelayMs(resp: Response | null, attempt: number, fallbackMs: number): number {
+  const header = resp?.headers.get("Retry-After")?.trim();
+  if (header) {
+    const secs = Number(header);
+    if (Number.isFinite(secs) && secs >= 0) return Math.min(secs * 1000, MAX_RETRY_AFTER_MS);
+  }
+  return fallbackMs * (attempt + 1);
+}
+
 function normalizeSymptomText(value: string): string {
   return value.replace(/[\s_]+/g, " ").trim().toLowerCase();
 }
@@ -45,9 +87,16 @@ async function cachedGetJson<T>(
   ttlSeconds: number,
   toolName: string,
   treat404AsEmpty = true,
+  options: FetchOptions = {},
 ): Promise<{ data: T | null; trace: ToolTraceEntry }> {
-  const endpoint = buildUrl(base, params);
+  const requestUrl = buildUrl(base, params);
+  const publicParams = params
+    ? Object.fromEntries(Object.entries(params).filter(([k]) => !SECRET_PARAMS.has(k)))
+    : undefined;
+  // `endpoint` is what we cache under and report in tool traces: secrets are stripped.
+  const endpoint = buildUrl(base, publicParams);
   const cacheKey = await sha256Hex(JSON.stringify({ namespace, endpoint }));
+  const host = new URL(base).host;
   const started = performance.now();
   const nowSec = Math.floor(Date.now() / 1000);
 
@@ -77,10 +126,13 @@ async function cachedGetJson<T>(
 
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const resp = await fetch(endpoint, {
+      const init: RequestInit = {
         headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
-        signal: AbortSignal.timeout(9500),
-      });
+        signal: AbortSignal.timeout(9500 + (options.minIntervalMs ?? 0)),
+      };
+      // Pace immediately before dispatch so the spacing applies to the requests themselves.
+      await paceHost(host, options.minIntervalMs ?? 0);
+      const resp = await fetch(requestUrl, init);
       const latency = Math.round((performance.now() - started) * 100) / 100;
 
       if (resp.status === 200) {
@@ -124,7 +176,7 @@ async function cachedGetJson<T>(
       }
 
       if ((resp.status === 429 || resp.status >= 500) && attempt === 0) {
-        await new Promise((r) => setTimeout(r, 350));
+        await new Promise((r) => setTimeout(r, retryDelayMs(resp, attempt, 350)));
         continue;
       }
 
@@ -839,9 +891,20 @@ export async function searchPubMed(
   db: D1Database,
   query: string,
   limit = 4,
+  opts: PubMedOptions = {},
 ): Promise<{ articles: PubMedArticle[]; traces: ToolTraceEntry[] }> {
   const clean = query.trim();
   if (!clean) return { articles: [], traces: [] };
+
+  const apiKey = opts.apiKey?.trim() || undefined;
+  const identity = {
+    tool: "medisense-ai",
+    email: opts.email?.trim() || PUBMED_EMAIL,
+    api_key: apiKey,
+  };
+  const fetchOpts: FetchOptions = {
+    minIntervalMs: apiKey ? NCBI_INTERVAL_WITH_KEY_MS : NCBI_INTERVAL_NO_KEY_MS,
+  };
 
   const traces: ToolTraceEntry[] = [];
   const esearch = await cachedGetJson<{ esearchresult?: { idlist?: string[] } }>(
@@ -854,11 +917,12 @@ export async function searchPubMed(
       retmax: limit,
       sort: "relevance",
       retmode: "json",
-      tool: "medisense-ai",
-      email: PUBMED_EMAIL,
+      ...identity,
     },
     43200,
     "pubmed_esearch",
+    true,
+    fetchOpts,
   );
   traces.push(esearch.trace);
 
@@ -868,7 +932,7 @@ export async function searchPubMed(
     return { articles: [], traces };
   }
 
-  // Sequential call avoids triggering NCBI 3 req/s rate limit when cache is cold.
+  // Sequential + paced: stays under the NCBI 3 req/s (10 req/s keyed) limit when cache is cold.
   const esummary = await cachedGetJson<{
     result?: Record<
       string,
@@ -890,11 +954,12 @@ export async function searchPubMed(
       db: "pubmed",
       id: pmids.join(","),
       retmode: "json",
-      tool: "medisense-ai",
-      email: PUBMED_EMAIL,
+      ...identity,
     },
     86400,
     "pubmed_esummary",
+    true,
+    fetchOpts,
   );
   traces.push(esummary.trace);
 
