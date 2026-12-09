@@ -305,6 +305,24 @@ try {
   assert.equal(matchBibJson.passed, true);
   assert.equal(matchBibJson.mismatch_count, 0);
 
+  // Adjacent citations in the same sentence must not bleed author/year claims across clauses
+  const adjacentRes = await worker.fetch(
+    new Request("https://example.test/api/v1/audit-citations", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text:
+          "Once-weekly semaglutide weight trial (Wilding et al., 2021, 10.1056/NEJMoa2032183) " +
+          "and semaglutide weight loss study (PMID:38241775). For educational purposes only; not medical advice.",
+      }),
+    }),
+    env,
+  );
+  assert.equal(adjacentRes.status, 200);
+  const adjacentJson = (await adjacentRes.json()) as CitationAuditResult;
+  assert.equal(adjacentJson.passed, true);
+  assert.equal(adjacentJson.mismatch_count, 0);
+
   // 4. EvidenceBrief populates structured DDI, shortages, recalls, organ_impairment & XML abstracts
   const briefRes = await worker.fetch(
     new Request("https://example.test/api/v1/evidence-brief", {

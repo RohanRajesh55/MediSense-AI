@@ -10,7 +10,10 @@ from medisense.cache import SQLiteTTLCache
 from medisense.connectors.base import CachedAPIClient
 from medisense.connectors.pubmed import PubMedConnector, parse_pubmed_efetch_xml
 from medisense.mcp_server import create_mcp_server
-from medisense.safety.citation_verifier import extract_auditable_citations
+from medisense.safety.citation_verifier import (
+    extract_auditable_citations,
+    parse_citation_targets,
+)
 from medisense.safety.ddi_rules import evaluate_structured_ddis
 from medisense.schemas import FDADrugSafetyReport, NormalizedDrug
 from medisense.service import MediSenseService
@@ -28,6 +31,16 @@ def test_extract_auditable_citations_normalizes_and_deduplicates() -> None:
         ("DOI", "10.1056/NEJMoa2032183"),
         ("DOI", "10.1000/retracted.1"),
     ]
+
+    multi = (
+        "Once-weekly semaglutide trial (Wilding et al., 2021, 10.1056/NEJMoa2032183, "
+        "NCT03548935) and GLP-1 emergency clinicians review (PMID:38241775)."
+    )
+    targets = {t.id: t for t in parse_citation_targets(multi)}
+    assert targets["10.1056/NEJMoa2032183"].claimed_authors == ["Wilding"]
+    assert targets["10.1056/NEJMoa2032183"].claimed_year == "2021"
+    assert targets["38241775"].claimed_authors == []
+    assert targets["38241775"].claimed_year is None
 
 
 def test_parse_pubmed_efetch_xml_handles_structured_and_non_xml() -> None:
