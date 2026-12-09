@@ -9,3 +9,7 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: "3.12.13"
+      # Render terminates TLS at its proxy and appends the caller's address to
+      # X-Forwarded-For, so trust the right-most hop for per-client rate limiting.
+      - key: MEDISENSE_TRUST_PROXY_HEADERS
+        value: "1"

@@ -71,6 +71,7 @@ curl -X POST http://127.0.0.1:8000/api/v1/evidence-brief \
 
 - **Bounds:** `medications` max 10 items, `symptoms` max 25 items, `condition` max 200 chars, `context_text` max 2000 chars. Invalid requests return HTTP `422` with `{"error": {"code": "VALIDATION_ERROR", ...}}`.
 - **Rate Limiting (FastAPI):** Defaults to 30 requests/min per IP on live-query routes (`MEDISENSE_RATE_LIMIT_PER_MIN`). Returns `429` with `Retry-After`.
+- **Client identity behind proxies:** By default the limiter keys on the TCP peer address and ignores `X-Forwarded-For` / `CF-Connecting-IP`, which callers can forge. Set `MEDISENSE_TRUST_PROXY_HEADERS=1` (or `create_app(trust_proxy_headers=True)`) when running behind a reverse proxy that appends to `X-Forwarded-For` (Render, nginx); the right-most hop is used. Use `MEDISENSE_TRUST_PROXY_HEADERS=cloudflare` only when all traffic arrives through Cloudflare, to also honor `CF-Connecting-IP`. Idle client buckets are evicted automatically and expired SQLite cache rows are purged at startup.
 - **Fault Isolation:** Each upstream API has an explicit timeout (`9.5s` Worker / `10s` Python). If one source fails, the remaining sources still return `200` with per-source status in `source_statuses`.
 
 ---
