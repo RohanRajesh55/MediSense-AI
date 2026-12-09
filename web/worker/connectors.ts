@@ -1,10 +1,14 @@
-import { FAERS_CAVEAT } from "./safety.ts";
+import { FAERS_CAVEAT, verifyCitations } from "./safety.ts";
 import type {
   AdverseReactionSignal,
+  CitationAuditEntry,
+  CitationAuditResult,
   ClinicalTrialSummary,
   CoMedicationMention,
   FDADrugSafetyReport,
+  FDARecallNotice,
   NormalizedDrug,
+  OrganImpairmentGuidance,
   PharmacogenomicGuidance,
   PubMedArticle,
   SpecialPopulations,
@@ -24,6 +28,7 @@ const SECRET_PARAMS = new Set(["api_key"]);
 export interface PubMedOptions {
   apiKey?: string;
   email?: string;
+  includeAbstracts?: boolean;
 }
 
 interface FetchOptions {
@@ -423,7 +428,7 @@ function buildUrl(base: string, params?: Record<string, string | number | undefi
   return qs ? `${base}?${qs}` : base;
 }
 
-async function cachedGetJson<T>(
+async function cachedFetchInternal<T>(
   db: D1Database,
   namespace: string,
   base: string,
@@ -432,12 +437,12 @@ async function cachedGetJson<T>(
   toolName: string,
   treat404AsEmpty = true,
   options: FetchOptions = {},
+  asText = false,
 ): Promise<{ data: T | null; trace: ToolTraceEntry }> {
   const requestUrl = buildUrl(base, params);
   const publicParams = params
     ? Object.fromEntries(Object.entries(params).filter(([k]) => !SECRET_PARAMS.has(k)))
     : undefined;
-  // `endpoint` is what we cache under and report in tool traces: secrets are stripped.
   const endpoint = buildUrl(base, publicParams);
   const cacheKey = await sha256Hex(JSON.stringify({ namespace, endpoint }));
   const host = new URL(base).host;
@@ -451,10 +456,15 @@ async function cachedGetJson<T>(
       .first<{ value_json: string; expires_at: number }>();
 
     if (cached && cached.expires_at > nowSec) {
-      const parsed = JSON.parse(cached.value_json) as { __empty__?: boolean } & T;
-      const isEmpty = Boolean((parsed as { __empty__?: boolean }).__empty__);
+      const parsed = JSON.parse(cached.value_json) as { __empty__?: boolean; __text__?: string } & T;
+      const isEmpty = Boolean(parsed.__empty__);
+      const data = isEmpty
+        ? null
+        : asText && typeof parsed.__text__ === "string"
+          ? (parsed.__text__ as T)
+          : parsed;
       return {
-        data: isEmpty ? null : parsed,
+        data,
         trace: {
           tool: toolName,
           endpoint,
@@ -471,28 +481,31 @@ async function cachedGetJson<T>(
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const init: RequestInit = {
-        headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
+        headers: {
+          "User-Agent": USER_AGENT,
+          Accept: asText ? "application/xml, text/plain, */*" : "application/json",
+        },
         signal: AbortSignal.timeout(9500 + (options.minIntervalMs ?? 0)),
       };
-      // Pace immediately before dispatch so the spacing applies to the requests themselves.
       await paceHost(host, options.minIntervalMs ?? 0);
       const resp = await fetch(requestUrl, init);
       const latency = Math.round((performance.now() - started) * 100) / 100;
 
       if (resp.status === 200) {
-        const json = (await resp.json()) as T;
+        const value = asText ? ((await resp.text()) as T) : ((await resp.json()) as T);
+        const stored = asText ? JSON.stringify({ __text__: value }) : JSON.stringify(value);
         await db
           .prepare(
             "INSERT INTO api_cache (cache_key, namespace, value_json, created_at, expires_at) VALUES (?, ?, ?, ?, ?) " +
               "ON CONFLICT(cache_key) DO UPDATE SET value_json=excluded.value_json, created_at=excluded.created_at, expires_at=excluded.expires_at",
           )
-          .bind(cacheKey, namespace, JSON.stringify(json), nowSec, nowSec + ttlSeconds)
+          .bind(cacheKey, namespace, stored, nowSec, nowSec + ttlSeconds)
           .run()
           .catch((e) =>
             console.error(JSON.stringify({ message: "d1 cache write error", error: String(e) })),
           );
         return {
-          data: json,
+          data: value,
           trace: { tool: toolName, endpoint, cache_hit: false, latency_ms: latency, status: "ok" },
         };
       }
@@ -558,6 +571,52 @@ async function cachedGetJson<T>(
     data: null,
     trace: { tool: toolName, endpoint, cache_hit: false, latency_ms: 0, status: "error" },
   };
+}
+
+function cachedGetJson<T>(
+  db: D1Database,
+  namespace: string,
+  base: string,
+  params: Record<string, string | number | undefined> | undefined,
+  ttlSeconds: number,
+  toolName: string,
+  treat404AsEmpty = true,
+  options: FetchOptions = {},
+): Promise<{ data: T | null; trace: ToolTraceEntry }> {
+  return cachedFetchInternal<T>(
+    db,
+    namespace,
+    base,
+    params,
+    ttlSeconds,
+    toolName,
+    treat404AsEmpty,
+    options,
+    false,
+  );
+}
+
+function cachedGetText(
+  db: D1Database,
+  namespace: string,
+  base: string,
+  params: Record<string, string | number | undefined> | undefined,
+  ttlSeconds: number,
+  toolName: string,
+  treat404AsEmpty = true,
+  options: FetchOptions = {},
+): Promise<{ data: string | null; trace: ToolTraceEntry }> {
+  return cachedFetchInternal<string>(
+    db,
+    namespace,
+    base,
+    params,
+    ttlSeconds,
+    toolName,
+    treat404AsEmpty,
+    options,
+    true,
+  );
 }
 
 export async function normalizeDrug(
@@ -1054,6 +1113,10 @@ export async function lookupDrugSafety(
     nursing_mothers?: string[];
     pediatric_use?: string[];
     geriatric_use?: string[];
+    renal_impairment?: string[];
+    hepatic_impairment?: string[];
+    use_in_specific_populations?: string[];
+    dosage_and_administration?: string[];
   }
 
   let labelRecord: OpenFDALabelRecord | null = null;
@@ -1273,7 +1336,78 @@ export async function lookupDrugSafety(
     geriatric: toBullets(labelRecord?.geriatric_use),
   };
 
-  const fullSections = extractFullLabelSections(labelRecord as Record<string, unknown> | null);
+  const [recalls, fullSections, organImpairment] = await (async (): Promise<
+    [FDARecallNotice[], Record<string, string>, OrganImpairmentGuidance]
+  > => {
+    const outRecalls: FDARecallNotice[] = [];
+    if (faersTargets.length > 0) {
+      const recallQuery = faersTargets.map((t) => `openfda.generic_name:"${t}"`).join(" AND ");
+      const recallRes = await cachedGetJson<{
+        results?: Array<{
+          recall_number?: string;
+          classification?: string;
+          status?: string;
+          recall_initiation_date?: string;
+          reason_for_recall?: string;
+        }>;
+      }>(
+        db,
+        "openfda.recalls",
+        "https://api.fda.gov/drug/enforcement.json",
+        { search: recallQuery, limit: 3 },
+        86400,
+        "openfda_recalls",
+      ).catch(() => null);
+      if (recallRes?.trace) traces.push(recallRes.trace);
+      for (const row of recallRes?.data?.results ?? []) {
+        const cls = String(row.classification ?? "");
+        if (cls && cls !== "Class I" && cls !== "Class II") continue;
+        const reason = cleanLabelText(row.reason_for_recall);
+        outRecalls.push({
+          recall_number: row.recall_number ?? null,
+          classification: cls || null,
+          status: row.status ?? null,
+          recall_initiation_date: row.recall_initiation_date ?? null,
+          reason_for_recall: reason ? truncateWordBoundary(reason, 600) : null,
+        });
+      }
+    }
+
+    const sections = extractFullLabelSections(labelRecord as Record<string, unknown> | null);
+    const organRaw = cleanLabelText(
+      [
+        cleanLabelText(labelRecord?.renal_impairment),
+        cleanLabelText(labelRecord?.hepatic_impairment),
+        cleanLabelText(labelRecord?.use_in_specific_populations),
+        cleanLabelText(labelRecord?.dosage_and_administration),
+        cleanLabelText(labelRecord?.warnings_and_cautions ?? labelRecord?.warnings),
+        cleanLabelText(labelRecord?.contraindications),
+      ].filter(Boolean),
+    );
+    const renal: string[] = [];
+    const hepatic: string[] = [];
+    const seenR = new Set<string>();
+    const seenH = new Set<string>();
+    if (organRaw) {
+      const renalRe = /\b(?:renal|kidney|egfr|creatinine\s+clearance|crcl|dialysis|hemodialysis|nephrotox)\b/i;
+      const hepaticRe = /\b(?:hepatic|liver|cirrhosis|transaminase|ast|alt|bilirubin|child-pugh|hepatotox)\b/i;
+      for (const sent of splitSentences(organRaw)) {
+        const s = sent.trim();
+        if (s.length < 20) continue;
+        const clipped = truncateWordBoundary(s, 360);
+        const key = clipped.toLowerCase();
+        if (renalRe.test(s) && !seenR.has(key) && renal.length < 4) {
+          seenR.add(key);
+          renal.push(clipped);
+        }
+        if (hepaticRe.test(s) && !seenH.has(key) && hepatic.length < 4) {
+          seenH.add(key);
+          hepatic.push(clipped);
+        }
+      }
+    }
+    return [outRecalls, sections, { renal, hepatic }];
+  })();
 
   const combinedLabel = normalizeSymptomText(
     [
@@ -1345,6 +1479,10 @@ export async function lookupDrugSafety(
       source_urls: sourceUrls,
       drug_classes: drugClasses,
       pgx_guidance: pgxGuidance,
+      ...(recalls.length > 0 ? { recalls } : {}),
+      ...(organImpairment.renal.length > 0 || organImpairment.hepatic.length > 0
+        ? { organ_impairment: organImpairment }
+        : {}),
       notes: labelRecord
         ? null
         : faersSignals.length > 0
@@ -1544,6 +1682,27 @@ export async function searchPubMed(
   );
   traces.push(esummary.trace);
 
+  let abstractMap = new Map<string, string>();
+  if (opts.includeAbstracts && pmids.length > 0) {
+    const efetch = await cachedGetText(
+      db,
+      "pubmed.efetch",
+      "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi",
+      {
+        db: "pubmed",
+        id: pmids.join(","),
+        retmode: "xml",
+        ...identity,
+      },
+      86400,
+      "pubmed_efetch",
+      true,
+      fetchOpts,
+    ).catch(() => null);
+    if (efetch?.trace) traces.push(efetch.trace);
+    abstractMap = parsePubMedEfetchXml(efetch?.data);
+  }
+
   const articles: PubMedArticle[] = [];
   const resMap = esummary.data?.result ?? {};
   for (const pmid of pmids) {
@@ -1565,8 +1724,274 @@ export async function searchPubMed(
         .map((a) => a.name ?? "")
         .filter(Boolean),
       doi,
+      abstract: abstractMap.get(pmid) ?? null,
       url: `https://pubmed.ncbi.nlm.nih.gov/${pmid}/`,
     });
   }
   return { articles, traces };
+}
+
+export function parsePubMedEfetchXml(xmlText: string | null | undefined): Map<string, string> {
+  const out = new Map<string, string>();
+  if (!xmlText || !xmlText.trimStart().startsWith("<")) return out;
+  for (const art of xmlText.matchAll(/<PubmedArticle\b[\s\S]*?<\/PubmedArticle>/g)) {
+    const block = art[0];
+    const pmidMatch = block.match(/<MedlineCitation[^>]*>[\s\S]*?<PMID[^>]*>(\d+)<\/PMID>/);
+    if (!pmidMatch) continue;
+    const pmid = pmidMatch[1];
+    const parts: string[] = [];
+    for (const ab of block.matchAll(
+      /<AbstractText(?:\s+[^>]*?Label=(?:"([^"]+)"|'([^']+)'))?[^>]*>([\s\S]*?)<\/AbstractText>/g,
+    )) {
+      const text = decodeHtmlEntities(ab[3].replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+      if (!text) continue;
+      const label = (ab[1] ?? ab[2])?.trim();
+      parts.push(label && !text.startsWith(`${label}:`) ? `${label}: ${text}` : text);
+    }
+    if (parts.length > 0) out.set(pmid, parts.join("\n\n"));
+  }
+  return out;
+}
+
+export async function auditCitationsLive(
+  db: D1Database,
+  text: string,
+  opts: PubMedOptions = {},
+): Promise<{ result: CitationAuditResult; traces: ToolTraceEntry[] }> {
+  const targets: Array<{ kind: "PMID" | "NCT" | "DOI"; id: string }> = [];
+  const seen = new Set<string>();
+  const addTarget = (kind: "PMID" | "NCT" | "DOI", rawId: string) => {
+    if (targets.length >= 15) return;
+    const clean = kind === "NCT" ? rawId.toUpperCase() : rawId;
+    const key = `${kind}:${clean}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    targets.push({ kind, id: clean });
+  };
+
+  for (const m of text.matchAll(/\bPMID[:\s#-]*(\d{5,9})\b/gi)) addTarget("PMID", m[1]);
+  for (const m of text.matchAll(/pubmed\.ncbi\.nlm\.nih\.gov\/(\d{5,9})/gi)) addTarget("PMID", m[1]);
+  for (const m of text.matchAll(/\b(NCT\d{8})\b/gi)) addTarget("NCT", m[1]);
+  for (const m of text.matchAll(
+    /\b(?:https?:\/\/(?:dx\.)?doi\.org\/|DOI[:\s#-]*)(10\.\d{4,9}\/[^\s,;\]\)"'<>]+)/gi,
+  )) {
+    const cleaned = m[1].replace(/[.,;:)]+$/, "");
+    if (cleaned) addTarget("DOI", cleaned);
+  }
+  for (const m of text.matchAll(/\b(10\.\d{4,9}\/[^\s,;\]\)"'<>]+)/g)) {
+    const cleaned = m[1].replace(/[.,;:)]+$/, "");
+    if (cleaned) addTarget("DOI", cleaned);
+  }
+
+  const disclaimerOk = verifyCitations(text, [], true).has_disclaimer;
+  if (targets.length === 0) {
+    return {
+      result: {
+        total_found: 0,
+        verified_count: 0,
+        retracted_count: 0,
+        not_found_count: 0,
+        has_disclaimer: disclaimerOk,
+        passed: false,
+        entries: [],
+      },
+      traces: [],
+    };
+  }
+
+  const apiKey = opts.apiKey?.trim() || undefined;
+  const email = opts.email?.trim() || PUBMED_EMAIL;
+  const fetchOpts: FetchOptions = {
+    minIntervalMs: apiKey ? NCBI_INTERVAL_WITH_KEY_MS : NCBI_INTERVAL_NO_KEY_MS,
+  };
+  const pmids = targets.filter((t) => t.kind === "PMID").map((t) => t.id);
+  const ncts = targets.filter((t) => t.kind === "NCT").map((t) => t.id);
+  const dois = targets.filter((t) => t.kind === "DOI").map((t) => t.id);
+  const traces: ToolTraceEntry[] = [];
+  const entryMap = new Map<string, CitationAuditEntry>();
+
+  const pmidPromise =
+    pmids.length > 0
+      ? cachedGetJson<{
+          result?: Record<
+            string,
+            { title?: string; fulljournalname?: string; source?: string; pubdate?: string; pubtype?: string[] }
+          >;
+        }>(
+          db,
+          "audit.pubmed",
+          "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi",
+          {
+            db: "pubmed",
+            id: pmids.join(","),
+            retmode: "json",
+            tool: "medisense-ai",
+            email,
+            api_key: apiKey,
+          },
+          86400,
+          "audit_pubmed",
+          true,
+          fetchOpts,
+        ).catch(() => null)
+      : Promise.resolve(null);
+
+  const nctPromises = ncts.map((nct) =>
+    cachedGetJson<{
+      protocolSection?: {
+        identificationModule?: { nctId?: string; briefTitle?: string; officialTitle?: string };
+        statusModule?: { overallStatus?: string };
+      };
+    }>(db, "audit.ctgov", `https://clinicaltrials.gov/api/v2/studies/${nct}`, undefined, 43200, "audit_ctgov")
+      .then((res) => ({ nct, res }))
+      .catch(() => ({ nct, res: null })),
+  );
+
+  const doiPromises = dois.map((doi) =>
+    cachedGetJson<{
+      message?: {
+        DOI?: string;
+        title?: string[];
+        "container-title"?: string[];
+        published?: { "date-parts"?: number[][] };
+        "update-to"?: Array<{ type?: string }>;
+      };
+    }>(
+      db,
+      "audit.crossref",
+      `https://api.crossref.org/works/${doi.split("/").map(encodeURIComponent).join("/")}`,
+      undefined,
+      86400,
+      "audit_crossref",
+    )
+      .then((res) => ({ doi, res }))
+      .catch(() => ({ doi, res: null })),
+  );
+
+  const [pmidRes, nctResults, doiResults] = await Promise.all([
+    pmidPromise,
+    Promise.all(nctPromises),
+    Promise.all(doiPromises),
+  ]);
+
+  if (pmidRes) {
+    traces.push(pmidRes.trace);
+    const resMap = pmidRes.data?.result ?? {};
+    for (const pmid of pmids) {
+      const item = resMap[pmid];
+      const url = `https://pubmed.ncbi.nlm.nih.gov/${pmid}/`;
+      if (pmidRes.trace.status === "error") {
+        entryMap.set(`PMID:${pmid}`, { id: `PMID:${pmid}`, kind: "PMID", status: "ERROR", detail: pmidRes.trace.detail, url });
+      } else if (item && item.title) {
+        const { evidenceLevel, isRetracted } = classifyPubMedEvidence(item.pubtype ?? []);
+        const journal = String(item.fulljournalname ?? item.source ?? "PubMed");
+        const year = String(item.pubdate ?? "").split(" ")[0];
+        entryMap.set(`PMID:${pmid}`, {
+          id: `PMID:${pmid}`,
+          kind: "PMID",
+          status: isRetracted ? "RETRACTED" : "VERIFIED",
+          title: String(item.title).replace(/\.$/, ""),
+          detail: year ? `${journal} (${year}) · ${evidenceLevel}` : `${journal} · ${evidenceLevel}`,
+          url,
+        });
+      } else {
+        entryMap.set(`PMID:${pmid}`, {
+          id: `PMID:${pmid}`,
+          kind: "PMID",
+          status: "NOT_FOUND",
+          detail: "No PubMed record returned for this PMID.",
+          url,
+        });
+      }
+    }
+  }
+
+  for (const { nct, res } of nctResults) {
+    const url = `https://clinicaltrials.gov/study/${nct}`;
+    if (!res || res.trace.status === "error") {
+      if (res?.trace) traces.push(res.trace);
+      entryMap.set(`NCT:${nct}`, { id: nct, kind: "NCT", status: "ERROR", detail: res?.trace.detail, url });
+      continue;
+    }
+    traces.push(res.trace);
+    const ps = res.data?.protocolSection;
+    const ident = ps?.identificationModule;
+    if (!ident?.nctId) {
+      entryMap.set(`NCT:${nct}`, {
+        id: nct,
+        kind: "NCT",
+        status: "NOT_FOUND",
+        detail: "No ClinicalTrials.gov study matched this NCT ID.",
+        url,
+      });
+    } else {
+      entryMap.set(`NCT:${nct}`, {
+        id: nct,
+        kind: "NCT",
+        status: "VERIFIED",
+        title: ident.briefTitle ?? ident.officialTitle ?? nct,
+        detail: `Status: ${ps?.statusModule?.overallStatus ?? "Unknown"}`,
+        url,
+      });
+    }
+  }
+
+  for (const { doi, res } of doiResults) {
+    const url = `https://doi.org/${doi}`;
+    if (!res || res.trace.status === "error") {
+      if (res?.trace) traces.push(res.trace);
+      entryMap.set(`DOI:${doi}`, { id: doi, kind: "DOI", status: "ERROR", detail: res?.trace.detail, url });
+      continue;
+    }
+    traces.push(res.trace);
+    const msg = res.data?.message;
+    if (!msg || (!msg.DOI && !(msg.title && msg.title.length > 0))) {
+      entryMap.set(`DOI:${doi}`, {
+        id: doi,
+        kind: "DOI",
+        status: "NOT_FOUND",
+        detail: "No Crossref DOI metadata matched this identifier.",
+        url,
+      });
+    } else {
+      const title = msg.title?.[0] ?? doi;
+      const journal = msg["container-title"]?.[0] ?? "Crossref";
+      const year = msg.published?.["date-parts"]?.[0]?.[0];
+      const retracted = (msg["update-to"] ?? []).some((u) =>
+        /retract|withdraw/i.test(String(u.type ?? "")),
+      );
+      entryMap.set(`DOI:${doi}`, {
+        id: doi,
+        kind: "DOI",
+        status: retracted ? "RETRACTED" : "VERIFIED",
+        title,
+        detail: year ? `${journal} (${year})` : journal,
+        url,
+      });
+    }
+  }
+
+  const ordered = targets.map(
+    (t) =>
+      entryMap.get(`${t.kind}:${t.id}`) ?? {
+        id: t.kind === "PMID" ? `PMID:${t.id}` : t.id,
+        kind: t.kind,
+        status: "NOT_FOUND" as const,
+      },
+  );
+  const verifiedCount = ordered.filter((e) => e.status === "VERIFIED").length;
+  const retractedCount = ordered.filter((e) => e.status === "RETRACTED").length;
+  const notFoundCount = ordered.filter((e) => e.status === "NOT_FOUND").length;
+  return {
+    result: {
+      total_found: ordered.length,
+      verified_count: verifiedCount,
+      retracted_count: retractedCount,
+      not_found_count: notFoundCount,
+      has_disclaimer: disclaimerOk,
+      passed: notFoundCount === 0 && retractedCount === 0 && verifiedCount > 0 && disclaimerOk,
+      entries: ordered,
+    },
+    traces,
+  };
 }

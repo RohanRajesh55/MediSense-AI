@@ -95,6 +95,10 @@ class CitationVerifyRequest(BaseModel):
     require_disclaimer: bool = True
 
 
+class CitationAuditRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=25000)
+
+
 def _error_payload(code: str, message: str, details: Any = None) -> dict[str, Any]:
     body: dict[str, Any] = {"error": {"code": code, "message": message}}
     if details is not None:
@@ -381,6 +385,11 @@ def create_app(
             req.verified_registry,
             require_disclaimer=req.require_disclaimer,
         )
+
+    @app.post("/api/v1/audit-citations")
+    async def audit_citations_endpoint(req: CitationAuditRequest) -> dict[str, Any]:
+        audit, traces = await svc.audit_citations(req.text)
+        return {**audit.model_dump(), "tool_trace": [t.model_dump() for t in traces]}
 
     @app.get("/api/v1/evals")
     async def eval_scorecard() -> dict[str, Any]:

@@ -95,6 +95,23 @@ class CoMedicationMention(BaseModel):
     match_type: Literal["direct", "class"] = "direct"
 
 
+class FDARecallNotice(BaseModel):
+    """OpenFDA drug enforcement recall notice summary."""
+
+    recall_number: str | None = None
+    classification: str | None = None
+    status: str | None = None
+    recall_initiation_date: str | None = None
+    reason_for_recall: str | None = None
+
+
+class OrganImpairmentGuidance(BaseModel):
+    """Renal and hepatic impairment label sentences extracted from FDA SPL prose."""
+
+    renal: list[str] = Field(default_factory=list)
+    hepatic: list[str] = Field(default_factory=list)
+
+
 class FDADrugSafetyReport(BaseModel):
     """Combined OpenFDA drug label safety excerpts and FAERS signal counts."""
 
@@ -118,6 +135,8 @@ class FDADrugSafetyReport(BaseModel):
     co_medication_mentions: list[CoMedicationMention] = Field(default_factory=list)
     drug_classes: list[str] = Field(default_factory=list)
     pgx_guidance: list[PharmacogenomicGuidance] = Field(default_factory=list)
+    recalls: list[FDARecallNotice] = Field(default_factory=list)
+    organ_impairment: OrganImpairmentGuidance = Field(default_factory=OrganImpairmentGuidance)
     # Full (unclipped) label sections used for co-medication cross-checks; not serialized.
     _label_sections: dict[str, str] = PrivateAttr(default_factory=dict)
 
@@ -184,6 +203,29 @@ class CitationCheckResult(BaseModel):
     unverified_ids: list[str] = Field(default_factory=list)
     has_disclaimer: bool = False
     issues: list[str] = Field(default_factory=list)
+
+
+class CitationAuditEntry(BaseModel):
+    """Live primary-source verification status for a single PMID, NCT ID, or DOI."""
+
+    id: str
+    kind: Literal["PMID", "NCT", "DOI"]
+    status: Literal["VERIFIED", "RETRACTED", "NOT_FOUND", "ERROR"]
+    title: str | None = None
+    detail: str | None = None
+    url: str | None = None
+
+
+class CitationAuditResult(BaseModel):
+    """Result of checking draft citations against live PubMed, ClinicalTrials, and Crossref."""
+
+    total_found: int = 0
+    verified_count: int = 0
+    retracted_count: int = 0
+    not_found_count: int = 0
+    has_disclaimer: bool = False
+    passed: bool = False
+    entries: list[CitationAuditEntry] = Field(default_factory=list)
 
 
 class EvidenceBrief(BaseModel):

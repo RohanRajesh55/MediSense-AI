@@ -1,6 +1,8 @@
 """NCBI PubMed E-utilities connector for peer-reviewed literature retrieval."""
 
 import os
+import re
+import xml.etree.ElementTree as ET
 
 from medisense.connectors.base import CachedAPIClient
 from medisense.connectors.text_utils import classify_pubmed_evidence
@@ -10,6 +12,33 @@ EUTILS_BASE = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
 
 
 DEFAULT_EMAIL = "medisense-oss@users.noreply.github.com"
+
+
+def parse_pubmed_efetch_xml(xml_text: str | None) -> dict[str, str]:
+    """Extract clean abstracts keyed by PMID from NCBI EFetch XML payloads."""
+    if not xml_text or not xml_text.lstrip().startswith("<"):
+        return {}
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError:
+        return {}
+
+    abstracts: dict[str, str] = {}
+    for article in root.findall(".//PubmedArticle"):
+        pmid_el = article.find(".//MedlineCitation/PMID")
+        if pmid_el is None or not pmid_el.text:
+            continue
+        pmid = pmid_el.text.strip()
+        parts: list[str] = []
+        for node in article.findall(".//Abstract/AbstractText"):
+            txt = re.sub(r"\s+", " ", "".join(node.itertext())).strip()
+            if not txt:
+                continue
+            label = (node.attrib.get("Label") or "").strip()
+            parts.append(f"{label}: {txt}" if label and not txt.startswith(f"{label}:") else txt)
+        if parts:
+            abstracts[pmid] = "\n\n".join(parts)
+    return abstracts
 
 
 class PubMedConnector:
@@ -30,6 +59,7 @@ class PubMedConnector:
         query: str,
         *,
         limit: int = 5,
+        include_abstracts: bool = False,
     ) -> tuple[list[PubMedArticle], list[ToolTraceEntry]]:
         """Search PubMed and fetch structured article summaries."""
         clean_query = query.strip()
@@ -93,6 +123,27 @@ class PubMedConnector:
         )
         traces.append(sum_trace)
 
+        abstract_map: dict[str, str] = {}
+        if include_abstracts and pmids:
+            efetch_params: dict[str, str] = {
+                "db": "pubmed",
+                "id": ",".join(pmids),
+                "retmode": "xml",
+                "tool": "medisense-ai",
+                "email": self._email,
+            }
+            if self._api_key:
+                efetch_params["api_key"] = self._api_key
+            xml_body, efetch_trace = await self._client.get_text(
+                "pubmed.efetch",
+                f"{EUTILS_BASE}/efetch.fcgi",
+                params=efetch_params,
+                ttl_seconds=86400,
+                tool_name="pubmed_efetch",
+            )
+            traces.append(efetch_trace)
+            abstract_map = parse_pubmed_efetch_xml(xml_body)
+
         result_map = (esummary_data or {}).get("result") or {}
         articles: list[PubMedArticle] = []
         for pmid in pmids:
@@ -124,6 +175,7 @@ class PubMedConnector:
                     is_retracted=is_retracted,
                     authors=authors,
                     doi=doi,
+                    abstract=abstract_map.get(pmid),
                     url=f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/",
                 )
             )

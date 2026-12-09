@@ -94,7 +94,7 @@ class CachedAPIClient:
         if self._owns_client:
             await self._client.aclose()
 
-    async def get_json(
+    async def _get_cached(
         self,
         namespace: str,
         url: str,
@@ -103,8 +103,9 @@ class CachedAPIClient:
         ttl_seconds: int = 86400,
         tool_name: str = "",
         treat_404_as_empty: bool = True,
+        as_text: bool = False,
     ) -> tuple[Any | None, ToolTraceEntry]:
-        """Fetch JSON with SQLite TTL caching, retry on transient errors, and latency trace."""
+        """Fetch JSON or XML/text with SQLite TTL caching, retry on errors, and trace."""
         clean_params = {k: v for k, v in (params or {}).items() if v is not None and v != ""}
         public_params = {k: v for k, v in clean_params.items() if k not in SECRET_PARAMS}
         cache_key = make_cache_key(namespace, {"url": url, "params": public_params})
@@ -116,7 +117,12 @@ class CachedAPIClient:
         if cached is not None:
             elapsed = round((time.perf_counter() - start) * 1000, 2)
             status = "empty" if cached == {"__empty__": True} else "ok"
-            data = None if status == "empty" else cached
+            if status == "empty":
+                data = None
+            elif as_text and isinstance(cached, dict) and "__text__" in cached:
+                data = cached["__text__"]
+            else:
+                data = cached
             return data, ToolTraceEntry(
                 tool=label,
                 endpoint=full_endpoint,
@@ -129,12 +135,14 @@ class CachedAPIClient:
         for attempt in range(self._max_retries + 1):
             try:
                 await self._rate_limiter.wait(url)
-                resp = await self._client.get(url, params=clean_params)
+                headers = {"Accept": "application/xml, text/plain, */*"} if as_text else None
+                resp = await self._client.get(url, params=clean_params, headers=headers)
                 elapsed = round((time.perf_counter() - start) * 1000, 2)
 
                 if resp.status_code == 200:
-                    data = resp.json()
-                    self.cache.set(cache_key, namespace, data, ttl_seconds=ttl_seconds)
+                    data = resp.text if as_text else resp.json()
+                    store_val = {"__text__": data} if as_text else data
+                    self.cache.set(cache_key, namespace, store_val, ttl_seconds=ttl_seconds)
                     return data, ToolTraceEntry(
                         tool=label,
                         endpoint=full_endpoint,
@@ -181,3 +189,46 @@ class CachedAPIClient:
             status="error",
             detail=last_err or "Request failed",
         )
+
+    async def get_json(
+        self,
+        namespace: str,
+        url: str,
+        params: dict[str, Any] | None = None,
+        *,
+        ttl_seconds: int = 86400,
+        tool_name: str = "",
+        treat_404_as_empty: bool = True,
+    ) -> tuple[Any | None, ToolTraceEntry]:
+        """Fetch JSON with SQLite TTL caching, retry on transient errors, and latency trace."""
+        return await self._get_cached(
+            namespace,
+            url,
+            params,
+            ttl_seconds=ttl_seconds,
+            tool_name=tool_name,
+            treat_404_as_empty=treat_404_as_empty,
+            as_text=False,
+        )
+
+    async def get_text(
+        self,
+        namespace: str,
+        url: str,
+        params: dict[str, Any] | None = None,
+        *,
+        ttl_seconds: int = 86400,
+        tool_name: str = "",
+        treat_404_as_empty: bool = True,
+    ) -> tuple[str | None, ToolTraceEntry]:
+        """Fetch plain text or XML using shared pacing, retries, and SQLite TTL cache."""
+        data, trace = await self._get_cached(
+            namespace,
+            url,
+            params,
+            ttl_seconds=ttl_seconds,
+            tool_name=tool_name,
+            treat_404_as_empty=treat_404_as_empty,
+            as_text=True,
+        )
+        return (str(data) if data is not None else None), trace
