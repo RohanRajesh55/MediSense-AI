@@ -7,6 +7,7 @@ interface ExpandableTextProps {
   buttonClassName?: string;
   moreLabel?: string;
   lessLabel?: string;
+  preserveLineBreaks?: boolean;
 }
 
 /** Word-boundary collapsible prose with an accessible Read more / Show less toggle. */
@@ -14,14 +15,18 @@ export function ExpandableText({
   text,
   previewChars = 180,
   className,
-  buttonClassName = "ml-1 inline font-medium text-[#0F766E] hover:underline focus:outline-none",
+  buttonClassName = "ml-1.5 inline font-semibold text-[#0F766E] underline decoration-[#0F766E]/40 underline-offset-2 hover:text-[#115E59] hover:decoration-[#115E59] focus:outline-none",
   moreLabel = "Read more",
   lessLabel = "Show less",
+  preserveLineBreaks = false,
 }: ExpandableTextProps) {
   const [expanded, setExpanded] = useState(false);
+  const textClass = [preserveLineBreaks ? "whitespace-pre-line" : "", className ?? ""]
+    .filter(Boolean)
+    .join(" ");
 
   if (!text || text.length <= previewChars) {
-    return className ? <span className={className}>{text}</span> : <>{text}</>;
+    return textClass ? <span className={textClass}>{text}</span> : <>{text}</>;
   }
 
   let preview = text;
@@ -33,7 +38,7 @@ export function ExpandableText({
   }
 
   return (
-    <span className={className}>
+    <span className={textClass || undefined}>
       {expanded ? text : preview}{" "}
       <button
         type="button"

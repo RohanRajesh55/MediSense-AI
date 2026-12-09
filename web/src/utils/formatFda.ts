@@ -1,16 +1,23 @@
 /**
- * Deterministically transform dense FDA SPL label paragraphs into short,
- * readable bullet points without altering clinical facts.
+ * Deterministically format dense FDA SPL label text into clean, readable
+ * sentences and grouped paragraphs without altering clinical meaning.
  */
 
 const SECTION_PREFIX =
-  /^(?:\d+(?:\.\d+)?\s+)?(?:WARNING|WARNINGS AND PRECAUTIONS|BOXED WARNING|ADVERSE REACTIONS|DRUG INTERACTIONS|CONTRAINDICATIONS)\s*:?\s*/i;
+  /^(?:\d+(?:\.\d+)?\s+)?(?:WARNING|WARNINGS AND PRECAUTIONS|WARNINGS|BOXED WARNING|ADVERSE REACTIONS|DRUG INTERACTIONS|CONTRAINDICATIONS|PREGNANCY|LACTATION|NURSING MOTHERS|PEDIATRIC USE|GERIATRIC USE)\s*:?\s*/i;
+const LEADING_SECTION_NUM = /^\d+(?:\.\d+)?\s+(?=[A-Z])/;
 const BRACKET_REF = /\[(?:see|See)\s+[^\]]+\]/g;
 
-function cleanSentenceCase(text: string): string {
-  const cleaned = text.replace(SECTION_PREFIX, "").replace(BRACKET_REF, "").replace(/\s+/g, " ").trim();
+export function cleanFdaLabelProse(text: string): string {
+  const cleaned = text
+    .replace(SECTION_PREFIX, "")
+    .replace(LEADING_SECTION_NUM, "")
+    .replace(BRACKET_REF, "")
+    .replace(/\s+([.,;:])/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
   if (!cleaned) return "";
-  // Convert SHOUTING ALL-CAPS lead words (>3 words in caps) into normal sentence case.
+  // Convert SHOUTING ALL-CAPS passages (>3 words in caps) into normal sentence case.
   const letters = cleaned.replace(/[^a-zA-Z]/g, "");
   const upperCount = (cleaned.match(/[A-Z]/g) ?? []).length;
   if (letters.length > 12 && upperCount / letters.length > 0.65) {
@@ -23,19 +30,50 @@ function cleanSentenceCase(text: string): string {
 /** Extract clean, untruncated sentences/clauses from an FDA label section. */
 export function extractAllFdaSentences(raw: string | null | undefined): string[] {
   if (!raw) return [];
-  const cleaned = cleanSentenceCase(raw);
+  const cleaned = cleanFdaLabelProse(raw);
   if (!cleaned) return [];
 
   const parts = cleaned
     .split(/(?<=[.!?])\s+(?=[A-Z0-9])|(?:\s*[•;]\s+)/)
-    .map((p) => p.replace(/\s+/g, " ").trim())
+    .map((p) => p.replace(LEADING_SECTION_NUM, "").replace(/\s+/g, " ").trim())
     .filter((p) => p.length > 18);
 
   if (parts.length === 0) {
-    return [cleaned.endsWith(".") ? cleaned : `${cleaned}.`];
+    return [/[.!?…]$/.test(cleaned) ? cleaned : `${cleaned}.`];
   }
 
   return parts.map((part) => (/[.!?…]$/.test(part) ? part : `${part}.`));
+}
+
+/** Group long unformatted FDA SPL runs into calm 2-3 sentence paragraphs for easy reading. */
+export function formatFdaParagraphs(raw: string | null | undefined, maxCharsPerPara = 420): string[] {
+  if (!raw) return [];
+  const explicit = raw
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (explicit.length > 1) {
+    return explicit.map((p) => cleanFdaLabelProse(p)).filter(Boolean);
+  }
+
+  const sentences = extractAllFdaSentences(raw);
+  if (sentences.length <= 1) return sentences;
+
+  const paragraphs: string[] = [];
+  let buf: string[] = [];
+  let len = 0;
+  for (const s of sentences) {
+    if (buf.length > 0 && (buf.length >= 3 || len + s.length > maxCharsPerPara)) {
+      paragraphs.push(buf.join(" "));
+      buf = [s];
+      len = s.length;
+    } else {
+      buf.push(s);
+      len += s.length + 1;
+    }
+  }
+  if (buf.length > 0) paragraphs.push(buf.join(" "));
+  return paragraphs;
 }
 
 export function extractFdaBullets(raw: string | null | undefined, maxBullets = 3): string[] {
