@@ -1014,13 +1014,16 @@ export async function lookupDrugSafety(
       db,
       "openfda.label",
       "https://api.fda.gov/drug/label.json",
-      { search: q, limit: 1 },
+      { search: q, limit: 5 },
       86400,
       "openfda_label",
     );
     traces.push(res.trace);
-    if (res.data?.results?.[0]) {
-      labelRecord = res.data.results[0];
+    const labelResults = res.data?.results ?? [];
+    if (labelResults.length > 0) {
+      labelRecord =
+        labelResults.find((r) => (r.boxed_warning?.length ?? 0) > 0 || (r.adverse_reactions?.length ?? 0) > 0) ??
+        labelResults[0];
       break;
     }
   }
@@ -1072,7 +1075,7 @@ export async function lookupDrugSafety(
           db,
           "openfda.faers_reaction_bg",
           "https://api.fda.gov/drug/event.json",
-          { count: "patient.reaction.reactionmeddrapt.exact", limit: 1000 },
+          { count: "patient.reaction.reactionmeddrapt.exact", limit: 100 },
           604800,
           "openfda_faers_stats",
         ).catch(() => null),
@@ -1086,15 +1089,41 @@ export async function lookupDrugSafety(
       for (const r of bgCounts?.data?.results ?? []) {
         if (r.term && r.count !== undefined) bgMap.set(r.term.toUpperCase(), Number(r.count));
       }
-      if (drugTotal > 0 && faersTotal > drugTotal && bgMap.size > 0) {
-        for (const sig of faersSignals) {
-          const stats = computeDisproportionality(
-            sig.report_count,
-            drugTotal,
-            bgMap.get(sig.term.toUpperCase()) ?? 0,
-            faersTotal,
+      if (drugTotal > 0 && faersTotal > drugTotal) {
+        const missingTerms = faersSignals
+          .slice(0, 6)
+          .map((s) => s.term)
+          .filter((t) => !bgMap.has(t.toUpperCase()));
+        if (missingTerms.length > 0) {
+          const perTerm = await Promise.all(
+            missingTerms.map((term) =>
+              cachedGetJson<{ meta?: { results?: { total?: number } } }>(
+                db,
+                "openfda.faers_reaction_total",
+                "https://api.fda.gov/drug/event.json",
+                { search: `patient.reaction.reactionmeddrapt.exact:"${term}"`, limit: 1 },
+                604800,
+                "openfda_faers_stats",
+              ).catch(() => null),
+            ),
           );
-          if (stats) Object.assign(sig, stats);
+          missingTerms.forEach((term, idx) => {
+            const hit = perTerm[idx];
+            if (hit?.trace) traces.push(hit.trace);
+            const total = Number(hit?.data?.meta?.results?.total ?? 0);
+            if (total > 0) bgMap.set(term.toUpperCase(), total);
+          });
+        }
+        if (bgMap.size > 0) {
+          for (const sig of faersSignals) {
+            const stats = computeDisproportionality(
+              sig.report_count,
+              drugTotal,
+              bgMap.get(sig.term.toUpperCase()) ?? 0,
+              faersTotal,
+            );
+            if (stats) Object.assign(sig, stats);
+          }
         }
       }
     }

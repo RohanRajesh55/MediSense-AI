@@ -1208,12 +1208,15 @@ def _drug_safety(med: str, symptoms: list[str], cache: LiteCache) -> dict[str, A
     for q in queries:
         label_data = _http_get_json(
             "https://api.fda.gov/drug/label.json",
-            {"search": q, "limit": 1},
+            {"search": q, "limit": 5},
             cache,
         )
         results = (label_data or {}).get("results") or []
         if results:
-            rec = results[0]
+            rec = next(
+                (r for r in results if r.get("boxed_warning") or r.get("adverse_reactions")),
+                results[0],
+            )
             break
     faers_search = " AND ".join(
         f'patient.drug.medicinalproduct:"{t}"' for t in (ingredients or [med])
@@ -1238,7 +1241,7 @@ def _drug_safety(med: str, symptoms: list[str], cache: LiteCache) -> dict[str, A
         global_meta = _http_get_json("https://api.fda.gov/drug/event.json", {"limit": 1}, cache)
         bg_data = _http_get_json(
             "https://api.fda.gov/drug/event.json",
-            {"count": "patient.reaction.reactionmeddrapt.exact", "limit": 1000},
+            {"count": "patient.reaction.reactionmeddrapt.exact", "limit": 100},
             cache,
         )
         drug_total = int(((drug_meta or {}).get("meta") or {}).get("results", {}).get("total") or 0)
@@ -1250,16 +1253,32 @@ def _drug_safety(med: str, symptoms: list[str], cache: LiteCache) -> dict[str, A
             for r in (bg_data or {}).get("results") or []
             if r.get("term") and r.get("count") is not None
         }
-        if drug_total > 0 and faers_total > drug_total and bg_map:
-            for sig in faers:
-                stats = compute_disproportionality(
-                    int(sig["count"]),
-                    drug_total,
-                    bg_map.get(str(sig["term"]).upper(), 0),
-                    faers_total,
-                )
-                if stats:
-                    sig.update(stats)
+        if drug_total > 0 and faers_total > drug_total:
+            for sig in faers[:6]:
+                term_key = str(sig["term"]).upper()
+                if term_key not in bg_map:
+                    tdata = _http_get_json(
+                        "https://api.fda.gov/drug/event.json",
+                        {
+                            "search": f'patient.reaction.reactionmeddrapt.exact:"{sig["term"]}"',
+                            "limit": 1,
+                        },
+                        cache,
+                    )
+                    meta_res = ((tdata or {}).get("meta") or {}).get("results") or {}
+                    total = int(meta_res.get("total") or 0)
+                    if total > 0:
+                        bg_map[term_key] = total
+            if bg_map:
+                for sig in faers:
+                    stats = compute_disproportionality(
+                        int(sig["count"]),
+                        drug_total,
+                        bg_map.get(str(sig["term"]).upper(), 0),
+                        faers_total,
+                    )
+                    if stats:
+                        sig.update(stats)
 
     drug_classes: list[str] = []
     pgx_guidance: list[dict[str, Any]] = []

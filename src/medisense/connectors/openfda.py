@@ -319,14 +319,17 @@ class OpenFDAConnector:
             data, trace = await self._client.get_json(
                 "openfda.label",
                 f"{OPENFDA_BASE}/label.json",
-                params={"search": q, "limit": 1},
+                params={"search": q, "limit": 5},
                 ttl_seconds=86400,
                 tool_name="openfda_label",
             )
             traces.append(trace)
             results = (data or {}).get("results") or []
             if results:
-                label_record = results[0]
+                label_record = next(
+                    (r for r in results if r.get("boxed_warning") or r.get("adverse_reactions")),
+                    results[0],
+                )
                 break
 
         # 2. Query FAERS adverse reaction counts for the normalized substance
@@ -459,7 +462,7 @@ class OpenFDAConnector:
         bg_counts_task = self._client.get_json(
             "openfda.faers_reaction_bg",
             f"{OPENFDA_BASE}/event.json",
-            params={"count": "patient.reaction.reactionmeddrapt.exact", "limit": 1000},
+            params={"count": "patient.reaction.reactionmeddrapt.exact", "limit": 100},
             ttl_seconds=604800,
             tool_name="openfda_faers_stats",
         )
@@ -489,6 +492,34 @@ class OpenFDAConnector:
             count = row.get("count")
             if term and count is not None:
                 bg_map[str(term).upper()] = int(count)
+
+        missing = [sig.term for sig in signals[:6] if sig.term.upper() not in bg_map]
+        if missing:
+            per_term = await asyncio.gather(
+                *(
+                    self._client.get_json(
+                        "openfda.faers_reaction_total",
+                        f"{OPENFDA_BASE}/event.json",
+                        params={
+                            "search": f'patient.reaction.reactionmeddrapt.exact:"{term}"',
+                            "limit": 1,
+                        },
+                        ttl_seconds=604800,
+                        tool_name="openfda_faers_stats",
+                    )
+                    for term in missing
+                ),
+                return_exceptions=True,
+            )
+            for term, outcome in zip(missing, per_term):
+                if isinstance(outcome, BaseException):
+                    continue
+                tdata, ttrace = outcome
+                traces.append(ttrace)
+                total = int(((tdata or {}).get("meta") or {}).get("results", {}).get("total") or 0)
+                if total > 0:
+                    bg_map[term.upper()] = total
+
         if not bg_map:
             return
 
