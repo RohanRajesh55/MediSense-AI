@@ -57,17 +57,17 @@ export function HomeView({ onStartLookup, onNavigate }: HomeViewProps) {
         <div className="grid items-center gap-7 lg:grid-cols-12">
           <div className="space-y-4 lg:col-span-7">
             <div className="inline-flex items-center rounded-md border border-[#E5E7EB] bg-[#F8F9FA] px-2.5 py-1 text-xs font-medium text-[#0F766E]">
-              Evidence-First Clinical Reference
+              Two Focused Tools · Live Official FDA, NIH &amp; Crossref Data
             </div>
 
             <h1 className="text-2xl font-semibold tracking-tight text-[#111827] sm:text-3xl">
-              Check medication warnings, side effects, and clinical research before your visit.
+              Compare medication safety &amp; recalls—or audit biomedical citations live.
             </h1>
 
             <p className="max-w-[65ch] text-sm leading-relaxed text-[#4B5563] sm:text-[15px]">
-              MediSense screens symptoms for urgent warning signs and retrieves official records
-              directly from NLM RxNorm, OpenFDA drug labels, ClinicalTrials.gov, and PubMed—with
-              zero generative guesswork or unverified citations.
+              Choose plain-English safety checks (side-by-side DDI severity, FDA recalls,
+              shortages, and visit questions) or switch to Research Mode for PRR/ROR signals,
+              CPIC pharmacogenomics, PubMed abstracts, and live `.bib`/draft reference auditing.
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -76,14 +76,21 @@ export function HomeView({ onStartLookup, onNavigate }: HomeViewProps) {
                 onClick={() => onStartLookup()}
                 className="rounded-md bg-[#0F766E] px-4 py-2.5 text-sm font-medium text-[#FFFFFF] transition-colors hover:bg-[#0D645D]"
               >
-                Start Evidence Lookup
+                Medication Safety Lookup
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate("verifier")}
+                className="rounded-md border border-[#0F766E] bg-[#F0FDFA] px-4 py-2.5 text-sm font-medium text-[#0F766E] transition-colors hover:bg-[#CCFBF1]"
+              >
+                Audit Citations / .bib Live
               </button>
               <button
                 type="button"
                 onClick={() => onNavigate("emergency")}
                 className="rounded-md border border-[#E5E7EB] bg-[#FFFFFF] px-4 py-2.5 text-sm font-medium text-[#374151] transition-colors hover:bg-[#F3F4F6]"
               >
-                Emergency Warning Guide
+                Emergency Guide
               </button>
             </div>
           </div>
@@ -228,6 +235,28 @@ export function HomeView({ onStartLookup, onNavigate }: HomeViewProps) {
               Run Red-Flag example →
             </button>
           </div>
+        </div>
+
+        {/* Dedicated Researcher / Student Entry Banner */}
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-[#99F6E4] bg-[#F0FDFA] p-4 sm:p-5">
+          <div>
+            <div className="text-xs font-bold uppercase tracking-wider text-[#0F766E]">
+              For Medical Students, Researchers &amp; Reviewers
+            </div>
+            <p className="mt-1 max-w-[68ch] text-xs leading-relaxed text-[#1F2937]">
+              Audit AI drafts or <code className="rounded bg-[#FFFFFF] px-1 py-0.5">.bib</code>{" "}
+              reference lists (up to 40 citations) against live PubMed, ClinicalTrials.gov,
+              Crossref, and OpenAlex—catching missing IDs, retractions, and wrong-paper
+              (&ldquo;Frankenstein&rdquo;) mismatches.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate("verifier")}
+            className="shrink-0 rounded-md bg-[#0F766E] px-3.5 py-2 text-xs font-semibold text-[#FFFFFF] hover:bg-[#0D645D]"
+          >
+            Open Live Citation Auditor →
+          </button>
         </div>
       </section>
 

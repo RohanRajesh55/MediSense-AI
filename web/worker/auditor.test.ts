@@ -4,7 +4,12 @@ import path from "node:path";
 import * as esbuild from "esbuild";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { CitationAuditResult, EvidenceBrief, FDADrugSafetyReport } from "./types.ts";
+import type {
+  CitationAuditResult,
+  EvidenceBrief,
+  FDADrugSafetyReport,
+  StructuredInteractionWarning,
+} from "./types.ts";
 
 const req = createRequire(import.meta.url);
 async function loadModule(rel: string): Promise<Record<string, unknown>> {
@@ -105,6 +110,21 @@ globalThis.fetch = async (input: RequestInfo | URL) => {
     }
     return Response.json({ results: [] });
   }
+  if (p.endsWith("/drug/shortages.json")) {
+    if ((q.get("search") ?? "").includes("metformin")) {
+      return Response.json({
+        results: [
+          {
+            generic_name: "Metformin Extended Release",
+            status: "Current",
+            availability: "Limited Availability",
+            related_info: "Manufacturer backorder notice.",
+          },
+        ],
+      });
+    }
+    return Response.json({ results: [] });
+  }
   if (p.endsWith("/drug/event.json")) {
     return Response.json({ results: [] });
   }
@@ -163,6 +183,17 @@ globalThis.fetch = async (input: RequestInfo | URL) => {
       { status: 200, headers: { "Content-Type": "application/xml" } },
     );
   }
+  if (p.endsWith("/works") && url.hostname === "api.openalex.org") {
+    return Response.json({
+      results: [
+        {
+          doi: "https://doi.org/10.1056/nejmoa2032183",
+          is_retracted: false,
+          cited_by_count: 6648,
+        },
+      ],
+    });
+  }
   if (p === "/works/10.1056/NEJMoa2032183") {
     return Response.json({
       message: {
@@ -170,6 +201,7 @@ globalThis.fetch = async (input: RequestInfo | URL) => {
         title: ["Semaglutide Outcomes"],
         "container-title": ["NEJM"],
         published: { "date-parts": [[2021]] },
+        author: [{ family: "Wilding", given: "John" }],
       },
     });
   }
@@ -235,7 +267,45 @@ try {
   assert.equal(passAuditRes.status, 200);
   assert.equal(((await passAuditRes.json()) as CitationAuditResult).passed, true);
 
-  // 4. EvidenceBrief populates recalls, organ_impairment, clinician question, and PubMed XML abstracts
+  // 3b. Frankenstein mismatch detector (BibTeX wrong author/year/title + OpenAlex citation count)
+  const mismatchRes = await worker.fetch(
+    new Request("https://example.test/api/v1/audit-citations", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text:
+          "@article{fake2015, author={Smith, Jane}, title={Cardiac pacing in heart block}, year={2015}, doi={10.1056/NEJMoa2032183}}\n" +
+          "For educational purposes only; not medical advice.",
+      }),
+    }),
+    env,
+  );
+  assert.equal(mismatchRes.status, 200);
+  const mismatchJson = (await mismatchRes.json()) as CitationAuditResult;
+  assert.equal(mismatchJson.total_found, 1);
+  assert.equal(mismatchJson.mismatch_count, 1);
+  assert.equal(mismatchJson.passed, false);
+  assert.equal(mismatchJson.entries[0].status, "MISMATCH_SUSPECTED");
+  assert.equal(mismatchJson.entries[0].citation_count, 6648);
+
+  const matchBibRes = await worker.fetch(
+    new Request("https://example.test/api/v1/audit-citations", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text:
+          "@article{wilding2021, author={Wilding, John}, title={Semaglutide Outcomes}, year={2021}, doi={10.1056/NEJMoa2032183}}\n" +
+          "Not medical advice.",
+      }),
+    }),
+    env,
+  );
+  assert.equal(matchBibRes.status, 200);
+  const matchBibJson = (await matchBibRes.json()) as CitationAuditResult;
+  assert.equal(matchBibJson.passed, true);
+  assert.equal(matchBibJson.mismatch_count, 0);
+
+  // 4. EvidenceBrief populates structured DDI, shortages, recalls, organ_impairment & XML abstracts
   const briefRes = await worker.fetch(
     new Request("https://example.test/api/v1/evidence-brief", {
       method: "POST",
@@ -249,14 +319,21 @@ try {
   const metReport = brief.drug_safety_reports[0];
   assert.equal(metReport.recalls?.length, 1);
   assert.equal(metReport.recalls?.[0].status, "Ongoing");
+  assert.equal(metReport.shortages?.[0].availability, "Limited Availability");
+  assert.ok((brief.structured_interactions ?? []).some((d) => d.rule_id === "DDI-METFORMIN-NEPHRO"));
   assert.ok((metReport.organ_impairment?.renal.length ?? 0) >= 1);
   assert.ok((metReport.organ_impairment?.hepatic.length ?? 0) >= 1);
   assert.ok(brief.clinician_questions.some((q) => q.includes("ongoing Class I/II recall notice")));
+  assert.ok(brief.clinician_questions.some((q) => q.includes("supply disruption")));
   assert.equal(brief.pubmed_articles[0].abstract, "RESULTS: Weight fell 14.9%.");
 
-  // 5. UI renders ComparisonMatrix + RecallNoticesCard + Organ Impairment cards + escaped XSS
+  // 5. UI renders Structured DDI, Shortages, Recalls, Patient vs Research modes & XSS safety
   const { DrugSafetyPanel } = (await loadModule("../src/components/DrugSafetyPanel.tsx")) as {
-    DrugSafetyPanel: React.ComponentType<{ reports: FDADrugSafetyReport[] }>;
+    DrugSafetyPanel: React.ComponentType<{
+      reports: FDADrugSafetyReport[];
+      structuredInteractions?: StructuredInteractionWarning[];
+      viewMode?: "patient" | "research";
+    }>;
   };
   const { splitEligibilityCriteria } = (await loadModule("../src/utils/formatFda.ts")) as {
     splitEligibilityCriteria: (raw?: string | null) => {
@@ -266,19 +343,38 @@ try {
   };
 
   const panelHtml = renderToStaticMarkup(
-    React.createElement(DrugSafetyPanel, { reports: brief.drug_safety_reports }),
+    React.createElement(DrugSafetyPanel, {
+      reports: brief.drug_safety_reports,
+      structuredInteractions: brief.structured_interactions,
+      viewMode: "research",
+    }),
   );
+  assert.ok(panelHtml.includes('data-testid="structured-ddi-alerts"'));
   assert.ok(panelHtml.includes('data-testid="drug-comparison-matrix"'));
   assert.ok(panelHtml.includes('data-testid="fda-recalls-notice"'));
+  assert.ok(panelHtml.includes('data-testid="fda-shortages-notice"'));
   assert.ok(panelHtml.includes("Renal Impairment"));
   assert.ok(panelHtml.includes("Hepatic Impairment"));
+  assert.ok(panelHtml.includes("RxCUI:6809"));
   assert.ok(!panelHtml.includes("<script>"), "no raw script tag in recall HTML");
+
+  const patientHtml = renderToStaticMarkup(
+    React.createElement(DrugSafetyPanel, {
+      reports: brief.drug_safety_reports,
+      structuredInteractions: brief.structured_interactions,
+      viewMode: "patient",
+    }),
+  );
+  assert.ok(patientHtml.includes('data-testid="structured-ddi-alerts"'));
+  assert.ok(patientHtml.includes('data-testid="fda-shortages-notice"'));
+  assert.ok(!patientHtml.includes("RxCUI:6809"), "Patient mode omits raw RxCUI jargon");
+  assert.ok(!patientHtml.includes("CPIC Level"), "Patient mode omits research CPIC scores");
 
   const split = splitEligibilityCriteria(brief.clinical_trials[0]?.eligibility_excerpt);
   assert.equal(split.inclusion, "Adults 18+.");
   assert.equal(split.exclusion, "eGFR < 30.");
 
-  console.log("TS Worker & UI v2.2 citation auditor, recalls, organ impairment & XML abstract tests passed");
+  console.log("TS Worker & UI v2.2 Frankenstein, DDI, shortages, Patient/Research mode tests passed");
 } finally {
   globalThis.fetch = originalFetch;
 }

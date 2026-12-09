@@ -1,10 +1,12 @@
 import { useState } from "react";
-import type { FDADrugSafetyReport } from "../types";
+import type { FDADrugSafetyReport, StructuredInteractionWarning } from "../types";
 import { extractAllFdaSentences, formatFdaParagraphs } from "../utils/formatFda";
 import { ExpandableText } from "./ExpandableText";
 
 interface DrugSafetyPanelProps {
   reports: FDADrugSafetyReport[];
+  structuredInteractions?: StructuredInteractionWarning[];
+  viewMode?: "patient" | "research";
 }
 
 const OVERFLOW_NOTICE_RE = /^\+\d+\s+more\s+items?\s+on\s+the\s+full\s+FDA\s+label\.$/;
@@ -268,7 +270,13 @@ function FaersForestPlot({ signals }: { signals: FDADrugSafetyReport["faers_top_
   );
 }
 
-function FaersChart({ report }: { report: FDADrugSafetyReport }) {
+function FaersChart({
+  report,
+  isResearch = true,
+}: {
+  report: FDADrugSafetyReport;
+  isResearch?: boolean;
+}) {
   const signals = report.faers_top_reactions.slice(0, 6);
   if (signals.length === 0) {
     return (
@@ -306,7 +314,7 @@ function FaersChart({ report }: { report: FDADrugSafetyReport }) {
               <div className="flex flex-wrap items-baseline justify-between gap-2 text-[13px]">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="font-semibold text-[#111827]">{sig.term}</span>
-                  {sig.is_disproportionality_signal && (
+                  {isResearch && sig.is_disproportionality_signal && (
                     <span className="rounded border border-[#FECACA] bg-[#FEF2F2] px-1.5 py-0.5 text-[10px] font-semibold text-[#B91C1C]">
                       Signal
                     </span>
@@ -328,10 +336,11 @@ function FaersChart({ report }: { report: FDADrugSafetyReport }) {
                   width={barWidth}
                   height="8"
                   rx="4"
-                  fill={sig.is_disproportionality_signal ? "#B91C1C" : "#0F766E"}
+                  fill={isResearch && sig.is_disproportionality_signal ? "#B91C1C" : "#0F766E"}
                 />
               </svg>
-              {typeof sig.ror === "number" &&
+              {isResearch &&
+                typeof sig.ror === "number" &&
                 typeof sig.ror_ci_low === "number" &&
                 typeof sig.ror_ci_high === "number" && (
                   <p className="text-[11.5px] text-[#4B5563] tabular-nums">
@@ -345,11 +354,13 @@ function FaersChart({ report }: { report: FDADrugSafetyReport }) {
         })}
       </div>
 
-      <FaersForestPlot signals={signals} />
+      {isResearch && <FaersForestPlot signals={signals} />}
 
       <p className="mt-4 rounded border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 text-xs leading-[1.6] text-[#92400E]">
         <span className="font-semibold">How to read this chart: </span>
-        {report.faers_caveat}
+        {isResearch
+          ? report.faers_caveat
+          : "These counts show which side effects patients and clinicians reported most often to the FDA. Reporting frequency alone does not prove a symptom was caused by the medicine."}
       </p>
     </div>
   );
@@ -463,6 +474,23 @@ export function ComparisonMatrix({ reports }: { reports: FDADrugSafetyReport[] }
                       <span className="text-[#92400E]">{recalls.length} Historical</span>
                     ) : (
                       <span className="text-[#6B7280]">None reported</span>
+                    )}
+                  </td>
+                );
+              })}
+            </tr>
+            <tr>
+              <td className="py-2.5 pr-3 font-medium text-[#111827]">FDA Drug Shortages</td>
+              {reports.map((r, i) => {
+                const sh = r.shortages ?? [];
+                return (
+                  <td key={`sh-${i}`} className="py-2.5 px-3">
+                    {sh.length > 0 ? (
+                      <span className="rounded border border-[#FDE68A] bg-[#FFFBEB] px-1.5 py-0.5 font-medium text-[#92400E]">
+                        {sh[0].availability ?? sh[0].status ?? `${sh.length} listed`}
+                      </span>
+                    ) : (
+                      <span className="text-[#6B7280]">None listed</span>
                     )}
                   </td>
                 );
@@ -614,7 +642,126 @@ function RecallNoticesCard({ report }: { report: FDADrugSafetyReport }) {
   );
 }
 
-export function DrugSafetyPanel({ reports }: DrugSafetyPanelProps) {
+function StructuredInteractionsPanel({
+  interactions,
+  isResearch,
+}: {
+  interactions: StructuredInteractionWarning[];
+  isResearch: boolean;
+}) {
+  if (interactions.length === 0) return null;
+
+  return (
+    <section
+      className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] p-4 sm:p-5"
+      data-testid="structured-ddi-alerts"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-xs font-bold uppercase tracking-wider text-[#B91C1C]">
+          Clinical Drug-Drug Interaction Alerts ({interactions.length})
+        </h3>
+        <span className="text-[11px] font-medium text-[#7F1D1D]">
+          ONC High-Priority &amp; FDA Boxed Interaction Pairs
+        </span>
+      </div>
+      <div className="mt-3 space-y-2.5">
+        {interactions.map((ddi) => {
+          const isContra = ddi.severity === "CONTRAINDICATED";
+          const badgeCls = isContra
+            ? "border-[#991B1B] bg-[#991B1B] text-[#FFFFFF]"
+            : ddi.severity === "MAJOR"
+              ? "border-[#FECACA] bg-[#FEE2E2] text-[#B91C1C]"
+              : "border-[#FDE68A] bg-[#FEF3C7] text-[#92400E]";
+          return (
+            <div
+              key={`${ddi.rule_id}-${ddi.drugs.join("-")}`}
+              className="rounded-md border border-black/10 bg-[#FFFFFF] p-3.5 text-sm text-[#1F2937]"
+            >
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className={`rounded border px-2 py-0.5 font-bold ${badgeCls}`}>
+                  {ddi.severity}
+                </span>
+                <span className="font-semibold text-[#111827]">{ddi.drugs.join(" + ")}</span>
+                {isResearch && (
+                  <span className="font-mono-id text-[11px] text-[#6B7280]">{ddi.rule_id}</span>
+                )}
+              </div>
+              <p className="mt-1.5 text-[13.5px] leading-relaxed text-[#111827]">
+                <span className="font-semibold">Potential Risk: </span>
+                {ddi.clinical_risk}
+              </p>
+              {isResearch && (
+                <p className="mt-1 text-xs text-[#4B5563]">
+                  <span className="font-semibold">Mechanism: </span>
+                  {ddi.mechanism} ({ddi.source_basis})
+                </p>
+              )}
+              <p className="mt-1 text-xs font-medium text-[#0F766E]">
+                What to discuss: {ddi.management}
+              </p>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function ShortageNoticesCard({ report }: { report: FDADrugSafetyReport }) {
+  const shortages = report.shortages ?? [];
+  if (shortages.length === 0) return null;
+
+  return (
+    <div
+      className="mt-4 rounded-md border border-[#FDE68A] bg-[#FFFBEB] p-4 text-[#78350F]"
+      data-testid="fda-shortages-notice"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-bold uppercase tracking-wider">
+          FDA Drug Supply &amp; Shortage Notices ({shortages.length})
+        </span>
+        <span className="text-[11px] font-medium">
+          Check pharmacy stock before running low on refills
+        </span>
+      </div>
+      <ul className="mt-2.5 space-y-2 text-xs">
+        {shortages.map((sh, i) => (
+          <li
+            key={`${sh.generic_name ?? "sh"}-${i}`}
+            className="rounded border border-black/10 bg-white/85 p-3 text-[#1F2937]"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              {sh.generic_name && <span className="font-semibold text-[#111827]">{sh.generic_name}</span>}
+              {sh.availability && (
+                <span className="rounded bg-[#FEF3C7] px-1.5 py-0.5 font-semibold text-[#92400E]">
+                  {sh.availability}
+                </span>
+              )}
+              {sh.status && (
+                <span className="rounded bg-[#F3F4F6] px-1.5 py-0.5 text-[#374151]">{sh.status}</span>
+              )}
+              {sh.initial_posting_date && (
+                <span className="text-[#6B7280]">Posted: {sh.initial_posting_date}</span>
+              )}
+            </div>
+            {sh.related_info && (
+              <p className="mt-1.5 text-[13px] leading-relaxed text-[#374151]">
+                <ExpandableText text={sh.related_info} previewChars={180} />
+              </p>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+export function DrugSafetyPanel({
+  reports,
+  structuredInteractions = [],
+  viewMode = "research",
+}: DrugSafetyPanelProps) {
+  const isResearch = viewMode === "research";
   if (reports.length === 0) {
     return (
       <div className="rounded-md border border-[#E5E7EB] bg-[#F8F9FA] p-5 text-sm text-[#4B5563]">
@@ -630,8 +777,9 @@ export function DrugSafetyPanel({ reports }: DrugSafetyPanelProps) {
 
   return (
     <div className="space-y-8">
+      <StructuredInteractionsPanel interactions={structuredInteractions} isResearch={isResearch} />
       <ComparisonMatrix reports={reports} />
-      {reports.length > 1 && !anyCoMedMention && (
+      {reports.length > 1 && !anyCoMedMention && structuredInteractions.length === 0 && (
         <p className="rounded-md border border-[#E5E7EB] bg-[#F8F9FA] px-3.5 py-2.5 text-xs text-[#4B5563]">
           None of the entered medicines were named in each other&apos;s FDA Drug Interactions or
           Contraindications sections. {CO_MED_DISCLAIMER}
@@ -675,7 +823,7 @@ export function DrugSafetyPanel({ reports }: DrugSafetyPanelProps) {
                         </span>
                       )}
                   </h2>
-                  {report.normalized.rxcui && (
+                  {isResearch && report.normalized.rxcui && (
                     <span className="rounded bg-[#F3F4F6] px-2 py-0.5 font-mono-id text-xs text-[#374151]">
                       RxCUI:{report.normalized.rxcui}
                     </span>
@@ -686,7 +834,7 @@ export function DrugSafetyPanel({ reports }: DrugSafetyPanelProps) {
                     Common FDA label brand names: {report.brand_names.slice(0, 4).join(", ")}
                   </p>
                 )}
-                {(report.drug_classes ?? []).length > 0 && (
+                {isResearch && (report.drug_classes ?? []).length > 0 && (
                   <p className="mt-1 text-xs text-[#4B5563]">
                     FDA Pharmacologic Classes: {(report.drug_classes ?? []).join(" · ")}
                   </p>
@@ -732,6 +880,8 @@ export function DrugSafetyPanel({ reports }: DrugSafetyPanelProps) {
 
             <RecallNoticesCard report={report} />
 
+            <ShortageNoticesCard report={report} />
+
             {/* FDA Boxed Warning Callout */}
             <BoxedWarningCallout
               summaryText={report.boxed_warning}
@@ -769,8 +919,8 @@ export function DrugSafetyPanel({ reports }: DrugSafetyPanelProps) {
               </div>
 
               <div className="space-y-4 lg:col-span-5">
-                <FaersChart report={report} />
-                {(report.pgx_guidance ?? []).length > 0 && (
+                <FaersChart report={report} isResearch={isResearch} />
+                {isResearch && (report.pgx_guidance ?? []).length > 0 && (
                   <div className="rounded-md border border-[#E5E7EB] bg-[#F8F9FA] p-3.5 text-xs">
                     <h4 className="font-semibold uppercase tracking-wide text-[#374151]">
                       Pharmacogenomics (CPIC Guidelines)

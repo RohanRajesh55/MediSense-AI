@@ -96,7 +96,7 @@ class CitationVerifyRequest(BaseModel):
 
 
 class CitationAuditRequest(BaseModel):
-    text: str = Field(min_length=1, max_length=25000)
+    text: str = Field(min_length=1, max_length=60000)
 
 
 def _error_payload(code: str, message: str, details: Any = None) -> dict[str, Any]:

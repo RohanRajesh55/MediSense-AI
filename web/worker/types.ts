@@ -62,6 +62,25 @@ export interface FDARecallNotice {
   reason_for_recall?: string | null;
 }
 
+export interface FDAShortageNotice {
+  generic_name?: string | null;
+  status?: string | null;
+  availability?: string | null;
+  update_type?: string | null;
+  initial_posting_date?: string | null;
+  related_info?: string | null;
+}
+
+export interface StructuredInteractionWarning {
+  rule_id: string;
+  severity: "CONTRAINDICATED" | "MAJOR" | "MODERATE";
+  drugs: string[];
+  mechanism: string;
+  clinical_risk: string;
+  management: string;
+  source_basis: string;
+}
+
 export interface OrganImpairmentGuidance {
   renal: string[];
   hepatic: string[];
@@ -98,6 +117,7 @@ export interface FDADrugSafetyReport {
   drug_classes?: string[];
   pgx_guidance?: PharmacogenomicGuidance[];
   recalls?: FDARecallNotice[];
+  shortages?: FDAShortageNotice[];
   organ_impairment?: OrganImpairmentGuidance;
 }
 
@@ -158,16 +178,22 @@ export interface CitationCheckResult {
 export interface CitationAuditEntry {
   id: string;
   kind: "PMID" | "NCT" | "DOI";
-  status: "VERIFIED" | "RETRACTED" | "NOT_FOUND" | "ERROR";
+  status: "VERIFIED" | "RETRACTED" | "MISMATCH_SUSPECTED" | "NOT_FOUND" | "ERROR";
   title?: string | null;
   detail?: string | null;
   url?: string | null;
+  authors?: string[];
+  year?: string | null;
+  claim_excerpt?: string | null;
+  mismatch_reason?: string | null;
+  citation_count?: number | null;
 }
 
 export interface CitationAuditResult {
   total_found: number;
   verified_count: number;
   retracted_count: number;
+  mismatch_count?: number;
   not_found_count: number;
   has_disclaimer: boolean;
   passed: boolean;
@@ -181,6 +207,7 @@ export interface EvidenceBrief {
   condition: string | null;
   red_flag_screening: RedFlagResult;
   drug_safety_reports: FDADrugSafetyReport[];
+  structured_interactions?: StructuredInteractionWarning[];
   clinical_trials: ClinicalTrialSummary[];
   pubmed_articles: PubMedArticle[];
   source_statuses: SourceStatus[];

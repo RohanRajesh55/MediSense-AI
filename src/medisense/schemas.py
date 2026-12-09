@@ -105,6 +105,29 @@ class FDARecallNotice(BaseModel):
     reason_for_recall: str | None = None
 
 
+class FDAShortageNotice(BaseModel):
+    """OpenFDA drug supply shortage record summary."""
+
+    generic_name: str | None = None
+    status: str | None = None
+    availability: str | None = None
+    update_type: str | None = None
+    initial_posting_date: str | None = None
+    related_info: str | None = None
+
+
+class StructuredInteractionWarning(BaseModel):
+    """Structured clinical DDI severity record across co-entered medications."""
+
+    rule_id: str
+    severity: Literal["CONTRAINDICATED", "MAJOR", "MODERATE"]
+    drugs: list[str] = Field(default_factory=list)
+    mechanism: str
+    clinical_risk: str
+    management: str
+    source_basis: str
+
+
 class OrganImpairmentGuidance(BaseModel):
     """Renal and hepatic impairment label sentences extracted from FDA SPL prose."""
 
@@ -136,6 +159,7 @@ class FDADrugSafetyReport(BaseModel):
     drug_classes: list[str] = Field(default_factory=list)
     pgx_guidance: list[PharmacogenomicGuidance] = Field(default_factory=list)
     recalls: list[FDARecallNotice] = Field(default_factory=list)
+    shortages: list[FDAShortageNotice] = Field(default_factory=list)
     organ_impairment: OrganImpairmentGuidance = Field(default_factory=OrganImpairmentGuidance)
     # Full (unclipped) label sections used for co-medication cross-checks; not serialized.
     _label_sections: dict[str, str] = PrivateAttr(default_factory=dict)
@@ -210,10 +234,15 @@ class CitationAuditEntry(BaseModel):
 
     id: str
     kind: Literal["PMID", "NCT", "DOI"]
-    status: Literal["VERIFIED", "RETRACTED", "NOT_FOUND", "ERROR"]
+    status: Literal["VERIFIED", "RETRACTED", "MISMATCH_SUSPECTED", "NOT_FOUND", "ERROR"]
     title: str | None = None
     detail: str | None = None
     url: str | None = None
+    authors: list[str] = Field(default_factory=list)
+    year: str | None = None
+    claim_excerpt: str | None = None
+    mismatch_reason: str | None = None
+    citation_count: int | None = None
 
 
 class CitationAuditResult(BaseModel):
@@ -222,6 +251,7 @@ class CitationAuditResult(BaseModel):
     total_found: int = 0
     verified_count: int = 0
     retracted_count: int = 0
+    mismatch_count: int = 0
     not_found_count: int = 0
     has_disclaimer: bool = False
     passed: bool = False
@@ -237,6 +267,7 @@ class EvidenceBrief(BaseModel):
     condition: str | None = None
     red_flag_screening: RedFlagResult
     drug_safety_reports: list[FDADrugSafetyReport] = Field(default_factory=list)
+    structured_interactions: list[StructuredInteractionWarning] = Field(default_factory=list)
     clinical_trials: list[ClinicalTrialSummary] = Field(default_factory=list)
     pubmed_articles: list[PubMedArticle] = Field(default_factory=list)
     source_statuses: list[SourceStatus] = Field(default_factory=list)

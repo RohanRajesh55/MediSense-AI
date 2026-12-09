@@ -1138,6 +1138,41 @@ def _fetch_recalls(ingredients: list[str], cache: LiteCache) -> list[dict[str, A
     return out
 
 
+def _fetch_shortages(ingredients: list[str], cache: LiteCache) -> list[dict[str, Any]]:
+    terms = [t for t in ingredients if t]
+    if not terms:
+        return []
+    data = _http_get_json(
+        "https://api.fda.gov/drug/shortages.json",
+        {"search": " ".join(f'"{t}"' for t in terms), "limit": 3},
+        cache,
+    )
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for row in (data or {}).get("results") or []:
+        gname = str(row.get("generic_name") or "").strip() or None
+        avail = str(row.get("availability") or "").strip() or None
+        status = str(row.get("status") or "").strip() or None
+        rel = _clean_label_text([str(row.get("related_info") or "")], 320)
+        if not (avail or status or rel):
+            continue
+        key = f"{gname or ''}|{avail or ''}|{status or ''}".lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(
+            {
+                "generic_name": gname,
+                "status": status,
+                "availability": avail,
+                "update_type": str(row.get("update_type") or "") or None,
+                "initial_posting_date": str(row.get("initial_posting_date") or "") or None,
+                "related_info": rel,
+            }
+        )
+    return out
+
+
 def _normalize_symptom_text(value: str) -> str:
     return re.sub(r"[\s_]+", " ", value).strip().lower()
 
@@ -1461,6 +1496,7 @@ def _drug_safety(med: str, symptoms: list[str], cache: LiteCache) -> dict[str, A
         faers,
     )
     recalls = _fetch_recalls(ingredients or [med], cache)
+    shortages = _fetch_shortages(ingredients or [med], cache)
     return {
         "normalized": norm,
         "boxed_warning": boxed,
@@ -1469,6 +1505,7 @@ def _drug_safety(med: str, symptoms: list[str], cache: LiteCache) -> dict[str, A
         "special_populations": _special_populations(label),
         "organ_impairment": _extract_organ_impairment(label),
         "recalls": recalls,
+        "shortages": shortages,
         "drug_classes": drug_classes,
         "pgx_guidance": pgx_guidance,
         "faers_top_reactions": faers,
