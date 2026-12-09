@@ -10,6 +10,7 @@ import {
   splitIngredients,
   type LabelSections,
 } from "./connectors";
+import { evaluateStructuredDdis } from "./ddi";
 import { MANDATORY_DISCLAIMER, screenRedFlags, verifyCitations } from "./safety";
 import type {
   ClinicalTrialSummary,
@@ -17,6 +18,7 @@ import type {
   FDADrugSafetyReport,
   PubMedArticle,
   SourceStatus,
+  StructuredInteractionWarning,
   ToolTraceEntry,
 } from "./types";
 
@@ -110,6 +112,7 @@ function buildQuestions(
   symptoms: string[],
   reports: FDADrugSafetyReport[],
   isEmergency: boolean,
+  structuredDdis: StructuredInteractionWarning[] = [],
 ): string[] {
   if (isEmergency) {
     return [
@@ -117,6 +120,13 @@ function buildQuestions(
     ];
   }
   const questions: string[] = [];
+  for (const ddi of structuredDdis) {
+    if (ddi.severity === "CONTRAINDICATED" || ddi.severity === "MAJOR") {
+      questions.push(
+        `Structured interaction alert (${ddi.severity}): ${ddi.drugs.join(" + ")} — ${ddi.clinical_risk} ${ddi.management}`,
+      );
+    }
+  }
   for (const r of reports) {
     const label = r.normalized.ingredient_name ?? r.query;
     if (r.boxed_warning) {
@@ -145,6 +155,15 @@ function buildQuestions(
     if ((r.recalls ?? []).some((rec) => (rec.status ?? "").toLowerCase() === "ongoing")) {
       questions.push(
         `OpenFDA lists an ongoing Class I/II recall notice associated with ${label}. Should I verify my lot number with my pharmacist?`,
+      );
+    }
+    if (
+      (r.shortages ?? []).some((s) =>
+        /(current|limited|unavailable|discontinued)/i.test(`${s.status ?? ""} ${s.availability ?? ""}`),
+      )
+    ) {
+      questions.push(
+        `OpenFDA lists a supply disruption or discontinuation notice for ${label}. What alternative or dose bridge do you recommend if pharmacies are out of stock?`,
       );
     }
     if (r.symptom_label_matches.length > 0) {
@@ -262,8 +281,8 @@ export default {
         const body = await readJsonObject(request);
         let text = "";
         try {
-          if (typeof body.text !== "string" || body.text.trim().length === 0 || body.text.length > 25000) {
-            throw new Error("text must be a non-empty string <= 25000 characters.");
+          if (typeof body.text !== "string" || body.text.trim().length === 0 || body.text.length > 60000) {
+            throw new Error("text must be a non-empty string <= 60000 characters.");
           }
           text = body.text;
         } catch (err) {
@@ -382,6 +401,7 @@ export default {
             reports[i].co_medication_mentions = mentions;
           });
         }
+        const structuredDdis = evaluateStructuredDdis(reports);
 
         // Every entered medication (and every ingredient of combination products) feeds the
         // trial and literature lookups, not just the first one.
@@ -553,11 +573,12 @@ export default {
           condition,
           red_flag_screening: redFlags,
           drug_safety_reports: reports,
+          structured_interactions: structuredDdis,
           clinical_trials: trialList,
           pubmed_articles: articleList,
           source_statuses: sourceStatuses,
           verified_citation_registry: registry,
-          clinician_questions: buildQuestions(symptoms, reports, redFlags.is_emergency),
+          clinician_questions: buildQuestions(symptoms, reports, redFlags.is_emergency, structuredDdis),
           tool_trace: traces,
           disclaimer: MANDATORY_DISCLAIMER,
         };

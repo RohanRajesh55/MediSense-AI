@@ -11,6 +11,7 @@ from medisense.connectors.pubmed import PubMedConnector
 from medisense.connectors.rxnorm import RxNormConnector
 from medisense.connectors.text_utils import interleave_unique, split_ingredients
 from medisense.safety.co_medications import find_co_medication_mentions
+from medisense.safety.ddi_rules import evaluate_structured_ddis
 from medisense.safety.red_flags import screen_red_flags
 from medisense.schemas import (
     CitationAuditResult,
@@ -19,6 +20,7 @@ from medisense.schemas import (
     FDADrugSafetyReport,
     PubMedArticle,
     SourceStatus,
+    StructuredInteractionWarning,
     ToolTraceEntry,
 )
 
@@ -31,6 +33,7 @@ def _build_clinician_questions(
     symptoms: list[str],
     drug_reports: list[FDADrugSafetyReport],
     is_emergency: bool,
+    structured_interactions: list[StructuredInteractionWarning] = (),  # type: ignore[assignment]
 ) -> list[str]:
     """Generate focused appointment-preparation questions grounded in findings."""
     questions: list[str] = []
@@ -41,6 +44,13 @@ def _build_clinician_questions(
         )
         return questions
 
+    for ddi in structured_interactions:
+        if ddi.severity in {"CONTRAINDICATED", "MAJOR"}:
+            pair = " + ".join(ddi.drugs)
+            questions.append(
+                f"Structured interaction alert ({ddi.severity}): {pair} — {ddi.clinical_risk} "
+                f"{ddi.management}"
+            )
     for report in drug_reports:
         drug_label = report.normalized.ingredient_name or report.query
         if report.boxed_warning:
@@ -78,6 +88,17 @@ def _build_clinician_questions(
             questions.append(
                 f"OpenFDA lists an ongoing Class I/II recall notice associated with {drug_label}. "
                 f"Should I verify my lot number with my pharmacist?"
+            )
+        if any(
+            any(
+                tok in f"{s.status or ''} {s.availability or ''}".lower()
+                for tok in ("current", "limited", "unavailable", "discontinued")
+            )
+            for s in report.shortages
+        ):
+            questions.append(
+                f"OpenFDA shows an active/recent supply disruption for {drug_label}. "
+                f"If my pharmacy cannot fill it, what alternative or dose bridge do you recommend?"
             )
         if report.symptom_label_matches:
             matched = ", ".join(report.symptom_label_matches[:3])
@@ -246,6 +267,7 @@ class MediSenseService:
         if len(reports) > 1:
             for report, mentions in zip(reports, find_co_medication_mentions(reports)):
                 report.co_medication_mentions = mentions
+        structured_ddis = evaluate_structured_ddis(reports)
 
         # Every entered medication (and every ingredient of combination products) feeds the
         # trial and literature lookups, not just the first one.
@@ -432,12 +454,13 @@ class MediSenseService:
             condition=clean_condition,
             red_flag_screening=red_flags,
             drug_safety_reports=reports,
+            structured_interactions=structured_ddis,
             clinical_trials=trial_list,
             pubmed_articles=article_list,
             source_statuses=source_statuses,
             verified_citation_registry=registry,
             clinician_questions=_build_clinician_questions(
-                clean_symptoms, reports, red_flags.is_emergency
+                clean_symptoms, reports, red_flags.is_emergency, structured_ddis
             ),
             tool_trace=traces,
         )

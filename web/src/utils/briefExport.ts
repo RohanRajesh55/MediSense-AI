@@ -89,6 +89,17 @@ export function buildBriefExportModel(brief: EvidenceBrief, generatedAt = new Da
         ),
       });
     }
+    const shortages = report.shortages ?? [];
+    if (shortages.length > 0) {
+      sections.push({
+        title: `FDA Drug Supply & Shortage Status: ${name}`,
+        paragraphs: [],
+        items: shortages.map(
+          (s) =>
+            `${oneLine(s.generic_name ?? name)} [${oneLine(s.availability ?? s.status ?? "Listed")}]: ${oneLine(s.related_info)}`,
+        ),
+      });
+    }
     const mentions = report.co_medication_mentions ?? [];
     if (mentions.length > 0) {
       sections.push({
@@ -102,6 +113,18 @@ export function buildBriefExportModel(brief: EvidenceBrief, generatedAt = new Da
         }),
       });
     }
+  }
+
+  const structuredDdis = brief.structured_interactions ?? [];
+  if (structuredDdis.length > 0) {
+    sections.push({
+      title: "Structured Clinical Drug-Drug Interaction Alerts",
+      paragraphs: ["ONC High-Priority & FDA Boxed Interaction Checks (educational guidance):"],
+      items: structuredDdis.map(
+        (d) =>
+          `[${d.severity}] ${d.drugs.join(" + ")} (${d.rule_id}): ${oneLine(d.clinical_risk)} What to discuss: ${oneLine(d.management)}`,
+      ),
+    });
   }
 
   const ids = brief.verified_citation_registry;

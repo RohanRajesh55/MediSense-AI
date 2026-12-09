@@ -11,6 +11,8 @@ from medisense.connectors.base import CachedAPIClient
 from medisense.connectors.pubmed import PubMedConnector, parse_pubmed_efetch_xml
 from medisense.mcp_server import create_mcp_server
 from medisense.safety.citation_verifier import extract_auditable_citations
+from medisense.safety.ddi_rules import evaluate_structured_ddis
+from medisense.schemas import FDADrugSafetyReport, NormalizedDrug
 from medisense.service import MediSenseService
 
 
@@ -249,3 +251,155 @@ async def test_live_citation_auditor_api_mcp_recalls_and_abstracts() -> None:
         assert "audit_external_citations" in tools
         mcp_res = await mcp.call_tool("audit_external_citations", {"text": "Fake NCT00000000"})
         assert "NOT_FOUND" in str(mcp_res)
+
+
+def test_structured_ddi_severity_rules_and_triple_whammy() -> None:
+    def _rep(name: str, classes: list[str] | None = None) -> FDADrugSafetyReport:
+        return FDADrugSafetyReport(
+            query=name,
+            normalized=NormalizedDrug(query=name, canonical_name=name, ingredient_name=name),
+            drug_classes=classes or [],
+        )
+
+    contra = evaluate_structured_ddis([_rep("nitroglycerin"), _rep("sildenafil")])
+    assert contra[0].severity == "CONTRAINDICATED"
+    assert contra[0].rule_id == "DDI-NITRATE-PDE5"
+
+    triple = evaluate_structured_ddis(
+        [_rep("lisinopril"), _rep("furosemide"), _rep("ibuprofen")]
+    )
+    rule_ids = {w.rule_id for w in triple}
+    assert "DDI-TRIPLE-WHAMMY" in rule_ids
+
+
+async def test_frankenstein_mismatch_bibtex_shortages_and_openalex() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/rxcui.json"):
+            id_val = "11289" if "warfarin" in str(request.url).lower() else "5640"
+            return httpx.Response(200, json={"idGroup": {"rxnormId": [id_val]}})
+        if path.endswith("/properties.json"):
+            cid = path.split("/")[-2]
+            name = "warfarin" if cid == "11289" else "ibuprofen"
+            return httpx.Response(
+                200, json={"properties": {"rxcui": cid, "name": name, "tty": "IN"}}
+            )
+        if path.endswith("/drug/label.json"):
+            return httpx.Response(
+                200,
+                json={
+                    "results": [{"openfda": {"generic_name": ["IBUPROFEN"]}, "warnings": ["GI"]}]
+                },
+            )
+        if path.endswith("/drug/shortages.json"):
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {
+                            "generic_name": "Ibuprofen Suspension",
+                            "status": "Current",
+                            "availability": "Limited Availability",
+                            "related_info": "Manufacturing capacity delay.",
+                        }
+                    ]
+                },
+            )
+        if path.endswith("/drug/enforcement.json") or path.endswith("/drug/event.json"):
+            return httpx.Response(200, json={"results": []})
+        if path.endswith("/rxclass/class/byRxcui.json"):
+            return httpx.Response(200, json={"rxclassDrugInfoList": {}})
+        if path.endswith("/v1/pair"):
+            return httpx.Response(200, json=[])
+        if path.endswith("/api/v2/studies"):
+            return httpx.Response(200, json={"studies": []})
+        if path.endswith("/api/v2/studies/NCT04375241"):
+            return httpx.Response(
+                200,
+                json={
+                    "protocolSection": {
+                        "identificationModule": {
+                            "nctId": "NCT04375241",
+                            "briefTitle": "Detection of Asymptomatic Atrial Fibrillation",
+                        },
+                        "statusModule": {"overallStatus": "COMPLETED"},
+                        "conditionsModule": {"conditions": ["Atrial Fibrillation"]},
+                    }
+                },
+            )
+        if path == "/works/10.1056/NEJMoa2032183":
+            return httpx.Response(
+                200,
+                json={
+                    "message": {
+                        "DOI": "10.1056/NEJMoa2032183",
+                        "title": ["Once-Weekly Semaglutide in Adults with Overweight"],
+                        "container-title": ["NEJM"],
+                        "published": {"date-parts": [[2021]]},
+                        "author": [{"family": "Wilding", "given": "John"}],
+                    }
+                },
+            )
+        if path.endswith("/works") and "api.openalex.org" in str(request.url):
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {
+                            "doi": "https://doi.org/10.1056/nejmoa2032183",
+                            "is_retracted": False,
+                            "cited_by_count": 6648,
+                        }
+                    ]
+                },
+            )
+        if path.endswith("/esearch.fcgi"):
+            return httpx.Response(200, json={"esearchresult": {"idlist": []}})
+        return httpx.Response(404, json={})
+
+    cache = SQLiteTTLCache(":memory:")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as hc:
+        svc = MediSenseService(CachedAPIClient(cache=cache, http_client=hc, max_retries=0))
+
+        # 1. Brief populates structured_interactions, shortages & alert clinician questions
+        brief = await svc.build_evidence_brief(medications=["warfarin", "ibuprofen"])
+        assert any(d.rule_id == "DDI-COAG-NSAID" for d in brief.structured_interactions)
+        assert any("Structured interaction alert" in q for q in brief.clinician_questions)
+        assert any(
+            s.availability == "Limited Availability"
+            for s in brief.drug_safety_reports[0].shortages
+        )
+
+        # 2. BibTeX + prose Frankenstein detector catches wrong author/year/topic
+        bib_and_prose = (
+            "@article{fake2015,\n"
+            "  author = {Smith, Jane},\n"
+            "  title = {Cardiac pacing in heart block},\n"
+            "  year = {2015},\n"
+            "  doi = {10.1056/NEJMoa2032183}\n"
+            "}\n"
+            "Semaglutide weight loss and obesity trial NCT04375241. "
+            "For educational purposes only; not medical advice."
+        )
+        res, _ = await svc.audit_citations(bib_and_prose)
+        assert res.total_found == 2
+        assert res.mismatch_count == 2
+        assert res.passed is False
+        assert res.entries[0].status == "MISMATCH_SUSPECTED"
+        assert res.entries[0].citation_count == 6648
+        assert res.entries[1].status == "MISMATCH_SUSPECTED"
+
+        # 3. Clean matching Wilding 2021 passes + keeps citation_count
+        clean_bib = (
+            "@article{wilding2021,\n"
+            "  author = {Wilding, John},\n"
+            "  title = {Once-Weekly Semaglutide in Adults with Overweight},\n"
+            "  year = {2021},\n"
+            "  doi = {10.1056/NEJMoa2032183}\n"
+            "}\n"
+            "Not medical advice."
+        )
+        clean_res, _ = await svc.audit_citations(clean_bib)
+        assert clean_res.passed is True
+        assert clean_res.mismatch_count == 0
+        assert clean_res.entries[0].citation_count == 6648

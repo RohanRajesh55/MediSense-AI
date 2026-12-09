@@ -7,6 +7,7 @@ import type {
   CoMedicationMention,
   FDADrugSafetyReport,
   FDARecallNotice,
+  FDAShortageNotice,
   NormalizedDrug,
   OrganImpairmentGuidance,
   PharmacogenomicGuidance,
@@ -1336,29 +1337,51 @@ export async function lookupDrugSafety(
     geriatric: toBullets(labelRecord?.geriatric_use),
   };
 
-  const [recalls, fullSections, organImpairment] = await (async (): Promise<
-    [FDARecallNotice[], Record<string, string>, OrganImpairmentGuidance]
+  const [recalls, shortages, fullSections, organImpairment] = await (async (): Promise<
+    [FDARecallNotice[], FDAShortageNotice[], Record<string, string>, OrganImpairmentGuidance]
   > => {
     const outRecalls: FDARecallNotice[] = [];
+    const outShortages: FDAShortageNotice[] = [];
     if (faersTargets.length > 0) {
       const recallQuery = faersTargets.map((t) => `openfda.generic_name:"${t}"`).join(" AND ");
-      const recallRes = await cachedGetJson<{
-        results?: Array<{
-          recall_number?: string;
-          classification?: string;
-          status?: string;
-          recall_initiation_date?: string;
-          reason_for_recall?: string;
-        }>;
-      }>(
-        db,
-        "openfda.recalls",
-        "https://api.fda.gov/drug/enforcement.json",
-        { search: recallQuery, limit: 3 },
-        86400,
-        "openfda_recalls",
-      ).catch(() => null);
+      const shortageQuery = faersTargets.map((t) => `"${t}"`).join(" ");
+      const [recallRes, shortageRes] = await Promise.all([
+        cachedGetJson<{
+          results?: Array<{
+            recall_number?: string;
+            classification?: string;
+            status?: string;
+            recall_initiation_date?: string;
+            reason_for_recall?: string;
+          }>;
+        }>(
+          db,
+          "openfda.recalls",
+          "https://api.fda.gov/drug/enforcement.json",
+          { search: recallQuery, limit: 3 },
+          86400,
+          "openfda_recalls",
+        ).catch(() => null),
+        cachedGetJson<{
+          results?: Array<{
+            generic_name?: string;
+            status?: string;
+            availability?: string;
+            update_type?: string;
+            initial_posting_date?: string;
+            related_info?: string;
+          }>;
+        }>(
+          db,
+          "openfda.shortages",
+          "https://api.fda.gov/drug/shortages.json",
+          { search: shortageQuery, limit: 3 },
+          43200,
+          "openfda_shortages",
+        ).catch(() => null),
+      ]);
       if (recallRes?.trace) traces.push(recallRes.trace);
+      if (shortageRes?.trace) traces.push(shortageRes.trace);
       for (const row of recallRes?.data?.results ?? []) {
         const cls = String(row.classification ?? "");
         if (cls && cls !== "Class I" && cls !== "Class II") continue;
@@ -1369,6 +1392,25 @@ export async function lookupDrugSafety(
           status: row.status ?? null,
           recall_initiation_date: row.recall_initiation_date ?? null,
           reason_for_recall: reason ? truncateWordBoundary(reason, 600) : null,
+        });
+      }
+      const seenShortages = new Set<string>();
+      for (const row of shortageRes?.data?.results ?? []) {
+        const gname = String(row.generic_name ?? "").trim() || null;
+        const avail = String(row.availability ?? "").trim() || null;
+        const status = String(row.status ?? "").trim() || null;
+        const rel = cleanLabelText(row.related_info);
+        if (!avail && !status && !rel) continue;
+        const key = `${gname ?? ""}|${avail ?? ""}|${status ?? ""}`.toLowerCase();
+        if (seenShortages.has(key)) continue;
+        seenShortages.add(key);
+        outShortages.push({
+          generic_name: gname,
+          status,
+          availability: avail,
+          update_type: row.update_type ?? null,
+          initial_posting_date: row.initial_posting_date ?? null,
+          related_info: rel ? truncateWordBoundary(rel, 350) : null,
         });
       }
     }
@@ -1406,7 +1448,7 @@ export async function lookupDrugSafety(
         }
       }
     }
-    return [outRecalls, sections, { renal, hepatic }];
+    return [outRecalls, outShortages, sections, { renal, hepatic }];
   })();
 
   const combinedLabel = normalizeSymptomText(
@@ -1480,6 +1522,7 @@ export async function lookupDrugSafety(
       drug_classes: drugClasses,
       pgx_guidance: pgxGuidance,
       ...(recalls.length > 0 ? { recalls } : {}),
+      ...(shortages.length > 0 ? { shortages } : {}),
       ...(organImpairment.renal.length > 0 || organImpairment.hepatic.length > 0
         ? { organ_impairment: organImpairment }
         : {}),
@@ -1753,34 +1796,250 @@ export function parsePubMedEfetchXml(xmlText: string | null | undefined): Map<st
   return out;
 }
 
+interface AuditTarget {
+  kind: "PMID" | "NCT" | "DOI";
+  id: string;
+  contextExcerpt: string | null;
+  claimedTitle: string | null;
+  claimedAuthors: string[];
+  claimedYear: string | null;
+}
+
+const AUDIT_STOPWORDS = new Set([
+  "about", "above", "advice", "after", "against", "also", "among", "analysis",
+  "and", "another", "article", "associated", "because", "before", "between",
+  "both", "cited", "clinical", "cohort", "compared", "comparison", "confirmed",
+  "could", "data", "during", "educational", "effect", "effects", "efficacy",
+  "evaluated", "evidence", "examined", "fake", "findings", "for", "found", "from",
+  "group", "have", "health", "however", "in", "included", "including", "into",
+  "journal", "literature", "medical", "methods", "more", "most", "none", "not",
+  "only", "outcomes", "other", "our", "paper", "patients", "pmid", "prior",
+  "published", "purposes", "randomized", "real", "record", "records", "refs",
+  "report", "reported", "reports", "research", "results", "retracted", "review",
+  "safety", "several", "should", "showed", "shown", "significantly", "since",
+  "some", "studies", "study", "such", "summary", "than", "that", "their", "them",
+  "then", "there", "these", "they", "this", "those", "through", "treatment",
+  "trial", "trials", "under", "using", "valid", "verified", "were", "what",
+  "when", "where", "which", "while", "with", "within", "without", "would",
+]);
+
+function stripAccents(value: string): string {
+  return value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+}
+
+function normAuditTokens(text: string, minLen = 5): Set<string> {
+  const clean = stripAccents(text).toLowerCase();
+  const raw = clean.match(/[a-z0-9]{2,}/g) ?? [];
+  return new Set(raw.filter((t) => t.length >= minLen && !AUDIT_STOPWORDS.has(t) && !/^\d+$/.test(t)));
+}
+
+function extractBibBlocks(text: string): Array<Record<string, string>> {
+  const blocks: Array<Record<string, string>> = [];
+  const headRe = /@([a-zA-Z]+)\s*\{\s*([^,\s]+)\s*,/gm;
+  for (const match of text.matchAll(headRe)) {
+    const start = (match.index ?? 0) + match[0].length;
+    let depth = 1;
+    let pos = start;
+    while (pos < text.length && depth > 0) {
+      if (text[pos] === "{") depth++;
+      else if (text[pos] === "}") depth--;
+      pos++;
+    }
+    const body = text.slice(start, Math.max(start, pos - 1));
+    const fields: Record<string, string> = { _raw: text.slice(match.index ?? 0, pos) };
+    const fieldRe =
+      /\b(author|title|year|doi|pmid|eprint|url)\s*=\s*(?:\{((?:[^{}]|\{[^{}]*\})*)\}|"([^"]*)"|(\d{4,9}))/gi;
+    for (const fm of body.matchAll(fieldRe)) {
+      const key = fm[1].toLowerCase();
+      const val = (fm[2] ?? fm[3] ?? fm[4] ?? "").replace(/[{}]+/g, "").replace(/\s+/g, " ").trim();
+      if (val) fields[key] = val;
+    }
+    if (fields.doi || fields.pmid || fields.eprint || fields.url) blocks.push(fields);
+  }
+  return blocks;
+}
+
+function bibAuthorSurnames(authorStr: string): string[] {
+  const surnames: string[] = [];
+  for (const part of authorStr.split(/\s+and\s+/i)) {
+    const p = part.trim();
+    if (!p || /^(?:others|et al\.?)$/i.test(p)) continue;
+    const rawSur = p.includes(",") ? p.split(",", 1)[0].trim() : p.split(/\s+/).at(-1) ?? "";
+    const sur = rawSur.replace(/[^A-Za-z\u00c0-\u017f'-]/g, "");
+    if (sur.length >= 2) surnames.push(sur);
+  }
+  return surnames.slice(0, 5);
+}
+
+function proseClaimWindow(
+  text: string,
+  start: number,
+  end: number,
+): { excerpt: string; authors: string[]; year: string | null } {
+  const left = Math.max(0, start - 150);
+  const right = Math.min(text.length, end + 70);
+  const window = text.slice(left, right).replace(/\s+/g, " ").trim();
+  const authors: string[] = [];
+  const etAlRe = /\b([A-Z][a-z\u00c0-\u017f'-]{2,})\s+(?:et\s+al\.?|(?:and|&)\s+[A-Z][a-z\u00c0-\u017f'-]{2,})\b/g;
+  const parenRe = /\(\s*([A-Z][a-z\u00c0-\u017f'-]{2,})[,\s]+(?:19|20)\d{2}\b/g;
+  for (const pat of [etAlRe, parenRe]) {
+    for (const m of window.matchAll(pat)) {
+      const cand = m[1];
+      if (!authors.includes(cand) && !AUDIT_STOPWORDS.has(cand.toLowerCase())) {
+        authors.push(cand);
+      }
+    }
+  }
+  const years = window.slice(Math.max(0, window.length - 140)).match(/\b(?:19|20)\d{2}\b/g) ?? [];
+  return {
+    excerpt: window.slice(0, 240),
+    authors: authors.slice(0, 3),
+    year: years.length === 1 ? years[0] : null,
+  };
+}
+
+function extractSurnames(author: string): string[] {
+  const clean = stripAccents(author).trim();
+  if (clean.includes(",")) {
+    return clean.split(",", 1)[0].toLowerCase().match(/[a-z'-]{2,}/g) ?? [];
+  }
+  const parts = clean.split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return [];
+  const tail = parts[parts.length - 1];
+  if (parts.length >= 2 && tail.length <= 3 && tail === tail.toUpperCase()) {
+    const first = parts[0].toLowerCase().replace(/[^a-z'-]/g, "");
+    return first ? [first] : [];
+  }
+  const last = tail.toLowerCase().replace(/[^a-z'-]/g, "");
+  return last ? [last] : [];
+}
+
+function evaluateCitationAlignment(
+  target: AuditTarget,
+  actual: { title?: string | null; authors?: string[]; year?: string | null; context?: string },
+): string | null {
+  const reasons: string[] = [];
+  if (target.claimedYear && actual.year) {
+    const ym = String(actual.year).match(/((?:19|20)\d{2})/);
+    if (ym && Math.abs(Number(target.claimedYear) - Number(ym[1])) >= 2) {
+      reasons.push(`Claimed year ${target.claimedYear} differs from indexed year ${ym[1]}`);
+    }
+  }
+  if (target.claimedAuthors.length > 0 && (actual.authors?.length ?? 0) > 0) {
+    const actualSet = new Set((actual.authors ?? []).flatMap(extractSurnames));
+    const claimedSet = new Set(
+      target.claimedAuthors.map((a) => stripAccents(a).toLowerCase().replace(/[^a-z'-]/g, "")).filter(Boolean),
+    );
+    const hasOverlap = [...claimedSet].some((c) => actualSet.has(c));
+    if (actualSet.size > 0 && claimedSet.size > 0 && !hasOverlap) {
+      reasons.push(
+        `Claimed author (${target.claimedAuthors.slice(0, 2).join(", ")}) does not match indexed authors (${(actual.authors ?? []).slice(0, 3).join(", ")})`,
+      );
+    }
+  }
+  const corpus = [actual.title, actual.context].filter(Boolean).join(" ");
+  const actualTokens = normAuditTokens(corpus, 4);
+  if (target.claimedTitle && actualTokens.size > 0) {
+    const bibTokens = normAuditTokens(target.claimedTitle, 4);
+    if (bibTokens.size >= 3) {
+      let matched = 0;
+      for (const tok of bibTokens) if (actualTokens.has(tok)) matched++;
+      if (matched / bibTokens.size < 0.25) {
+        reasons.push("BibTeX title keywords conflict with the retrieved primary record");
+      }
+    }
+  } else if (!target.claimedTitle && target.contextExcerpt && actualTokens.size > 0 && corpus.length >= 40) {
+    const cleanedClaim = target.contextExcerpt.replace(
+      /\b(?:PMID[:\s#-]*\d{5,9}|NCT\d{8}|10\.\d{4,9}\/\S+)\b/gi,
+      " ",
+    );
+    const claimTokens = normAuditTokens(cleanedClaim, 5);
+    const hasOverlap = [...claimTokens].some((t) => actualTokens.has(t));
+    if (claimTokens.size >= 2 && !hasOverlap) {
+      const sample = [...claimTokens].sort().slice(0, 3).join(", ");
+      reasons.push(`Claim keywords (${sample}) have zero overlap with the retrieved record`);
+    }
+  }
+  return reasons.length > 0 ? reasons.join("; ") : null;
+}
+
 export async function auditCitationsLive(
   db: D1Database,
   text: string,
   opts: PubMedOptions = {},
 ): Promise<{ result: CitationAuditResult; traces: ToolTraceEntry[] }> {
-  const targets: Array<{ kind: "PMID" | "NCT" | "DOI"; id: string }> = [];
+  const targets: AuditTarget[] = [];
   const seen = new Set<string>();
-  const addTarget = (kind: "PMID" | "NCT" | "DOI", rawId: string) => {
-    if (targets.length >= 15) return;
-    const clean = kind === "NCT" ? rawId.toUpperCase() : rawId;
-    const key = `${kind}:${clean}`;
+  const addTarget = (t: AuditTarget) => {
+    if (targets.length >= 40) return;
+    const clean = t.kind === "NCT" ? t.id.toUpperCase() : t.id;
+    const key = `${t.kind}:${clean}`;
     if (seen.has(key)) return;
     seen.add(key);
-    targets.push({ kind, id: clean });
+    targets.push({ ...t, id: clean });
   };
 
-  for (const m of text.matchAll(/\bPMID[:\s#-]*(\d{5,9})\b/gi)) addTarget("PMID", m[1]);
-  for (const m of text.matchAll(/pubmed\.ncbi\.nlm\.nih\.gov\/(\d{5,9})/gi)) addTarget("PMID", m[1]);
-  for (const m of text.matchAll(/\b(NCT\d{8})\b/gi)) addTarget("NCT", m[1]);
-  for (const m of text.matchAll(
-    /\b(?:https?:\/\/(?:dx\.)?doi\.org\/|DOI[:\s#-]*)(10\.\d{4,9}\/[^\s,;\]\)"'<>]+)/gi,
-  )) {
-    const cleaned = m[1].replace(/[.,;:)]+$/, "");
-    if (cleaned) addTarget("DOI", cleaned);
+  for (const bib of extractBibBlocks(text)) {
+    const title = bib.title ?? null;
+    const authors = bib.author ? bibAuthorSurnames(bib.author) : [];
+    const year = bib.year && /^(?:19|20)\d{2}$/.test(bib.year) ? bib.year : null;
+    let rawDoi = (bib.doi ?? "").replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "").replace(/[.,;:)\s]+$/, "");
+    let rawPmid = (bib.pmid ?? bib.eprint ?? "").match(/\d{5,9}/)?.[0] ?? "";
+    if (!rawDoi && bib.url) {
+      rawDoi = (bib.url.match(/(10\.\d{4,9}\/[^\s,;\]\)\}"'<>]+)/)?.[1] ?? "").replace(/[.,;:)}]+$/, "");
+    }
+    if (!rawPmid && bib.url) {
+      rawPmid = bib.url.match(/pubmed\.ncbi\.nlm\.nih\.gov\/(\d{5,9})/i)?.[1] ?? "";
+    }
+    if (rawDoi) {
+      addTarget({
+        kind: "DOI",
+        id: rawDoi,
+        contextExcerpt: title ?? bib._raw.slice(0, 200),
+        claimedTitle: title,
+        claimedAuthors: authors,
+        claimedYear: year,
+      });
+    }
+    if (rawPmid) {
+      addTarget({
+        kind: "PMID",
+        id: rawPmid,
+        contextExcerpt: title ?? bib._raw.slice(0, 200),
+        claimedTitle: title,
+        claimedAuthors: authors,
+        claimedYear: year,
+      });
+    }
   }
-  for (const m of text.matchAll(/\b(10\.\d{4,9}\/[^\s,;\]\)"'<>]+)/g)) {
-    const cleaned = m[1].replace(/[.,;:)]+$/, "");
-    if (cleaned) addTarget("DOI", cleaned);
+
+  for (const m of text.matchAll(/\bPMID[:\s#-]*(\d{5,9})\b/gi)) {
+    const w = proseClaimWindow(text, m.index ?? 0, (m.index ?? 0) + m[0].length);
+    addTarget({ kind: "PMID", id: m[1], contextExcerpt: w.excerpt, claimedTitle: null, claimedAuthors: w.authors, claimedYear: w.year });
+  }
+  for (const m of text.matchAll(/pubmed\.ncbi\.nlm\.nih\.gov\/(\d{5,9})/gi)) {
+    const w = proseClaimWindow(text, m.index ?? 0, (m.index ?? 0) + m[0].length);
+    addTarget({ kind: "PMID", id: m[1], contextExcerpt: w.excerpt, claimedTitle: null, claimedAuthors: w.authors, claimedYear: w.year });
+  }
+  for (const m of text.matchAll(/\b(NCT\d{8})\b/gi)) {
+    const w = proseClaimWindow(text, m.index ?? 0, (m.index ?? 0) + m[0].length);
+    addTarget({ kind: "NCT", id: m[1], contextExcerpt: w.excerpt, claimedTitle: null, claimedAuthors: w.authors, claimedYear: w.year });
+  }
+  for (const m of text.matchAll(
+    /\b(?:https?:\/\/(?:dx\.)?doi\.org\/|DOI[:\s#-]*)(10\.\d{4,9}\/[^\s,;\]\)\}"'<>]+)/gi,
+  )) {
+    const cleaned = m[1].replace(/[.,;:)}]+$/, "");
+    if (cleaned) {
+      const w = proseClaimWindow(text, m.index ?? 0, (m.index ?? 0) + m[0].length);
+      addTarget({ kind: "DOI", id: cleaned, contextExcerpt: w.excerpt, claimedTitle: null, claimedAuthors: w.authors, claimedYear: w.year });
+    }
+  }
+  for (const m of text.matchAll(/\b(10\.\d{4,9}\/[^\s,;\]\)\}"'<>]+)/g)) {
+    const cleaned = m[1].replace(/[.,;:)}]+$/, "");
+    if (cleaned) {
+      const w = proseClaimWindow(text, m.index ?? 0, (m.index ?? 0) + m[0].length);
+      addTarget({ kind: "DOI", id: cleaned, contextExcerpt: w.excerpt, claimedTitle: null, claimedAuthors: w.authors, claimedYear: w.year });
+    }
   }
 
   const disclaimerOk = verifyCitations(text, [], true).has_disclaimer;
@@ -1790,6 +2049,7 @@ export async function auditCitationsLive(
         total_found: 0,
         verified_count: 0,
         retracted_count: 0,
+        mismatch_count: 0,
         not_found_count: 0,
         has_disclaimer: disclaimerOk,
         passed: false,
@@ -1808,14 +2068,24 @@ export async function auditCitationsLive(
   const ncts = targets.filter((t) => t.kind === "NCT").map((t) => t.id);
   const dois = targets.filter((t) => t.kind === "DOI").map((t) => t.id);
   const traces: ToolTraceEntry[] = [];
-  const entryMap = new Map<string, CitationAuditEntry>();
+  const recordMap = new Map<
+    string,
+    { entry: CitationAuditEntry; context: string; authors: string[]; year: string | null }
+  >();
 
   const pmidPromise =
     pmids.length > 0
       ? cachedGetJson<{
           result?: Record<
             string,
-            { title?: string; fulljournalname?: string; source?: string; pubdate?: string; pubtype?: string[] }
+            {
+              title?: string;
+              fulljournalname?: string;
+              source?: string;
+              pubdate?: string;
+              pubtype?: string[];
+              authors?: Array<{ name?: string }>;
+            }
           >;
         }>(
           db,
@@ -1836,24 +2106,57 @@ export async function auditCitationsLive(
         ).catch(() => null)
       : Promise.resolve(null);
 
-  const nctPromises = ncts.map((nct) =>
+  const openAlexPromise =
+    dois.length > 0
+      ? cachedGetJson<{
+          results?: Array<{
+            doi?: string;
+            title?: string;
+            publication_year?: number;
+            is_retracted?: boolean;
+            cited_by_count?: number;
+          }>;
+        }>(
+          db,
+          "audit.openalex",
+          "https://api.openalex.org/works",
+          {
+            filter: `doi:${dois.slice(0, 40).map((d) => `https://doi.org/${d}`).join("|")}`,
+            select: "doi,title,publication_year,is_retracted,cited_by_count",
+            "per-page": String(Math.min(40, dois.length)),
+          },
+          86400,
+          "audit_openalex",
+        ).catch(() => null)
+      : Promise.resolve(null);
+
+  // Stay strictly below Cloudflare Worker's 50-subrequest limit across uncached batches.
+  const nctBatch = ncts.slice(0, 20);
+  const doiBatch = dois.slice(0, Math.max(0, 25 - nctBatch.length));
+
+  const nctPromises = nctBatch.map((nct) =>
     cachedGetJson<{
       protocolSection?: {
         identificationModule?: { nctId?: string; briefTitle?: string; officialTitle?: string };
         statusModule?: { overallStatus?: string };
+        conditionsModule?: { conditions?: string[] };
+        armsInterventionsModule?: { interventions?: Array<{ name?: string }> };
+        descriptionModule?: { briefSummary?: string };
       };
     }>(db, "audit.ctgov", `https://clinicaltrials.gov/api/v2/studies/${nct}`, undefined, 43200, "audit_ctgov")
       .then((res) => ({ nct, res }))
       .catch(() => ({ nct, res: null })),
   );
 
-  const doiPromises = dois.map((doi) =>
+  const doiPromises = doiBatch.map((doi) =>
     cachedGetJson<{
       message?: {
         DOI?: string;
         title?: string[];
         "container-title"?: string[];
         published?: { "date-parts"?: number[][] };
+        author?: Array<{ family?: string; given?: string }>;
+        abstract?: string;
         "update-to"?: Array<{ type?: string }>;
       };
     }>(
@@ -1868,39 +2171,97 @@ export async function auditCitationsLive(
       .catch(() => ({ doi, res: null })),
   );
 
-  const [pmidRes, nctResults, doiResults] = await Promise.all([
+  const [pmidRes, openAlexRes, nctResults, doiResults] = await Promise.all([
     pmidPromise,
+    openAlexPromise,
     Promise.all(nctPromises),
     Promise.all(doiPromises),
   ]);
 
+  const openAlexMap = new Map<
+    string,
+    { title?: string; publication_year?: number; is_retracted?: boolean; cited_by_count?: number }
+  >();
+  if (openAlexRes?.trace.status === "ok") traces.push(openAlexRes.trace);
+  for (const row of openAlexRes?.data?.results ?? []) {
+    const clean = String(row.doi ?? "")
+      .toLowerCase()
+      .replace(/^https?:\/\/doi\.org\//, "");
+    if (clean) openAlexMap.set(clean, row);
+  }
+
+  let pubmedAbstracts = new Map<string, string>();
   if (pmidRes) {
     traces.push(pmidRes.trace);
     const resMap = pmidRes.data?.result ?? {};
+    const validPmids = pmids.filter((id) => Boolean(resMap[id]?.title));
+    if (validPmids.length > 0 && pmidRes.trace.status !== "error") {
+      const efetchRes = await cachedGetText(
+        db,
+        "audit.pubmed_efetch",
+        "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi",
+        {
+          db: "pubmed",
+          id: validPmids.join(","),
+          retmode: "xml",
+          tool: "medisense-ai",
+          email,
+          api_key: apiKey,
+        },
+        86400,
+        "audit_pubmed_efetch",
+        true,
+        fetchOpts,
+      ).catch(() => null);
+      if (efetchRes?.trace.status === "ok") traces.push(efetchRes.trace);
+      pubmedAbstracts = parsePubMedEfetchXml(efetchRes?.data);
+    }
+
     for (const pmid of pmids) {
       const item = resMap[pmid];
       const url = `https://pubmed.ncbi.nlm.nih.gov/${pmid}/`;
       if (pmidRes.trace.status === "error") {
-        entryMap.set(`PMID:${pmid}`, { id: `PMID:${pmid}`, kind: "PMID", status: "ERROR", detail: pmidRes.trace.detail, url });
+        recordMap.set(`PMID:${pmid}`, {
+          entry: { id: `PMID:${pmid}`, kind: "PMID", status: "ERROR", detail: pmidRes.trace.detail, url },
+          context: "",
+          authors: [],
+          year: null,
+        });
       } else if (item && item.title) {
         const { evidenceLevel, isRetracted } = classifyPubMedEvidence(item.pubtype ?? []);
         const journal = String(item.fulljournalname ?? item.source ?? "PubMed");
-        const year = String(item.pubdate ?? "").split(" ")[0];
-        entryMap.set(`PMID:${pmid}`, {
-          id: `PMID:${pmid}`,
-          kind: "PMID",
-          status: isRetracted ? "RETRACTED" : "VERIFIED",
-          title: String(item.title).replace(/\.$/, ""),
-          detail: year ? `${journal} (${year}) · ${evidenceLevel}` : `${journal} · ${evidenceLevel}`,
-          url,
+        const year = String(item.pubdate ?? "").split(" ")[0] || null;
+        const authors = (item.authors ?? [])
+          .slice(0, 5)
+          .map((a) => String(a.name ?? "").trim())
+          .filter(Boolean);
+        recordMap.set(`PMID:${pmid}`, {
+          entry: {
+            id: `PMID:${pmid}`,
+            kind: "PMID",
+            status: isRetracted ? "RETRACTED" : "VERIFIED",
+            title: String(item.title).replace(/\.$/, ""),
+            detail: year ? `${journal} (${year}) · ${evidenceLevel}` : `${journal} · ${evidenceLevel}`,
+            url,
+            authors: authors.slice(0, 3),
+            year,
+          },
+          context: pubmedAbstracts.get(pmid) ?? "",
+          authors,
+          year,
         });
       } else {
-        entryMap.set(`PMID:${pmid}`, {
-          id: `PMID:${pmid}`,
-          kind: "PMID",
-          status: "NOT_FOUND",
-          detail: "No PubMed record returned for this PMID.",
-          url,
+        recordMap.set(`PMID:${pmid}`, {
+          entry: {
+            id: `PMID:${pmid}`,
+            kind: "PMID",
+            status: "NOT_FOUND",
+            detail: "No PubMed record returned for this PMID.",
+            url,
+          },
+          context: "",
+          authors: [],
+          year: null,
         });
       }
     }
@@ -1910,28 +2271,48 @@ export async function auditCitationsLive(
     const url = `https://clinicaltrials.gov/study/${nct}`;
     if (!res || res.trace.status === "error") {
       if (res?.trace) traces.push(res.trace);
-      entryMap.set(`NCT:${nct}`, { id: nct, kind: "NCT", status: "ERROR", detail: res?.trace.detail, url });
+      recordMap.set(`NCT:${nct}`, {
+        entry: { id: nct, kind: "NCT", status: "ERROR", detail: res?.trace.detail, url },
+        context: "",
+        authors: [],
+        year: null,
+      });
       continue;
     }
     traces.push(res.trace);
     const ps = res.data?.protocolSection;
     const ident = ps?.identificationModule;
     if (!ident?.nctId) {
-      entryMap.set(`NCT:${nct}`, {
-        id: nct,
-        kind: "NCT",
-        status: "NOT_FOUND",
-        detail: "No ClinicalTrials.gov study matched this NCT ID.",
-        url,
+      recordMap.set(`NCT:${nct}`, {
+        entry: {
+          id: nct,
+          kind: "NCT",
+          status: "NOT_FOUND",
+          detail: "No ClinicalTrials.gov study matched this NCT ID.",
+          url,
+        },
+        context: "",
+        authors: [],
+        year: null,
       });
     } else {
-      entryMap.set(`NCT:${nct}`, {
-        id: nct,
-        kind: "NCT",
-        status: "VERIFIED",
-        title: ident.briefTitle ?? ident.officialTitle ?? nct,
-        detail: `Status: ${ps?.statusModule?.overallStatus ?? "Unknown"}`,
-        url,
+      const conds = ps?.conditionsModule?.conditions ?? [];
+      const intrs = (ps?.armsInterventionsModule?.interventions ?? [])
+        .map((iv) => iv.name ?? "")
+        .filter(Boolean);
+      const summary = ps?.descriptionModule?.briefSummary ?? "";
+      recordMap.set(`NCT:${nct}`, {
+        entry: {
+          id: nct,
+          kind: "NCT",
+          status: "VERIFIED",
+          title: ident.briefTitle ?? ident.officialTitle ?? nct,
+          detail: `Status: ${ps?.statusModule?.overallStatus ?? "Unknown"}`,
+          url,
+        },
+        context: [...conds, ...intrs, summary].join(" "),
+        authors: [],
+        year: null,
       });
     }
   }
@@ -1940,56 +2321,137 @@ export async function auditCitationsLive(
     const url = `https://doi.org/${doi}`;
     if (!res || res.trace.status === "error") {
       if (res?.trace) traces.push(res.trace);
-      entryMap.set(`DOI:${doi}`, { id: doi, kind: "DOI", status: "ERROR", detail: res?.trace.detail, url });
+      recordMap.set(`DOI:${doi}`, {
+        entry: { id: doi, kind: "DOI", status: "ERROR", detail: res?.trace.detail, url },
+        context: "",
+        authors: [],
+        year: null,
+      });
       continue;
     }
     traces.push(res.trace);
     const msg = res.data?.message;
     if (!msg || (!msg.DOI && !(msg.title && msg.title.length > 0))) {
-      entryMap.set(`DOI:${doi}`, {
-        id: doi,
-        kind: "DOI",
-        status: "NOT_FOUND",
-        detail: "No Crossref DOI metadata matched this identifier.",
-        url,
+      recordMap.set(`DOI:${doi}`, {
+        entry: {
+          id: doi,
+          kind: "DOI",
+          status: "NOT_FOUND",
+          detail: "No Crossref DOI metadata matched this identifier.",
+          url,
+        },
+        context: "",
+        authors: [],
+        year: null,
       });
     } else {
       const title = msg.title?.[0] ?? doi;
       const journal = msg["container-title"]?.[0] ?? "Crossref";
       const year = msg.published?.["date-parts"]?.[0]?.[0];
+      const yearStr = year ? String(year) : null;
+      const authors = (msg.author ?? [])
+        .slice(0, 5)
+        .map((a) => (a.family ? (a.given ? `${a.family}, ${a.given}` : a.family) : ""))
+        .filter(Boolean);
       const retracted = (msg["update-to"] ?? []).some((u) =>
         /retract|withdraw/i.test(String(u.type ?? "")),
       );
-      entryMap.set(`DOI:${doi}`, {
-        id: doi,
-        kind: "DOI",
-        status: retracted ? "RETRACTED" : "VERIFIED",
-        title,
-        detail: year ? `${journal} (${year})` : journal,
-        url,
+      const cleanAbstract = decodeHtmlEntities(String(msg.abstract ?? "").replace(/<[^>]+>/g, " "));
+      recordMap.set(`DOI:${doi}`, {
+        entry: {
+          id: doi,
+          kind: "DOI",
+          status: retracted ? "RETRACTED" : "VERIFIED",
+          title,
+          detail: yearStr ? `${journal} (${yearStr})` : journal,
+          url,
+          authors: authors.slice(0, 3),
+          year: yearStr,
+        },
+        context: cleanAbstract,
+        authors,
+        year: yearStr,
       });
     }
   }
 
-  const ordered = targets.map(
-    (t) =>
-      entryMap.get(`${t.kind}:${t.id}`) ?? {
+  // Fallback for DOIs beyond individual Crossref cap resolved via OpenAlex batch
+  for (const doi of dois.slice(doiBatch.length)) {
+    const oa = openAlexMap.get(doi.toLowerCase());
+    const url = `https://doi.org/${doi}`;
+    if (oa?.title) {
+      recordMap.set(`DOI:${doi}`, {
+        entry: {
+          id: doi,
+          kind: "DOI",
+          status: oa.is_retracted ? "RETRACTED" : "VERIFIED",
+          title: oa.title,
+          detail: oa.publication_year ? `OpenAlex (${oa.publication_year})` : "OpenAlex",
+          url,
+          year: oa.publication_year ? String(oa.publication_year) : null,
+          citation_count: typeof oa.cited_by_count === "number" ? oa.cited_by_count : null,
+        },
+        context: "",
+        authors: [],
+        year: oa.publication_year ? String(oa.publication_year) : null,
+      });
+    }
+  }
+
+  const ordered: CitationAuditEntry[] = targets.map((t) => {
+    const rec = recordMap.get(`${t.kind}:${t.id}`);
+    if (!rec) {
+      return {
         id: t.kind === "PMID" ? `PMID:${t.id}` : t.id,
         kind: t.kind,
         status: "NOT_FOUND" as const,
-      },
-  );
+      };
+    }
+    const entry: CitationAuditEntry = { ...rec.entry };
+    if (t.contextExcerpt) entry.claim_excerpt = t.contextExcerpt;
+    if (t.kind === "DOI") {
+      const oa = openAlexMap.get(t.id.toLowerCase());
+      if (oa) {
+        if (typeof oa.cited_by_count === "number") entry.citation_count = oa.cited_by_count;
+        if (oa.is_retracted && entry.status === "VERIFIED") {
+          entry.status = "RETRACTED";
+          entry.detail = `${entry.detail ?? "Crossref"} · Flagged retracted in OpenAlex`;
+        }
+      }
+    }
+    if (entry.status === "VERIFIED") {
+      const mismatch = evaluateCitationAlignment(t, {
+        title: entry.title,
+        authors: rec.authors,
+        year: rec.year,
+        context: rec.context,
+      });
+      if (mismatch) {
+        entry.status = "MISMATCH_SUSPECTED";
+        entry.mismatch_reason = mismatch;
+      }
+    }
+    return entry;
+  });
+
   const verifiedCount = ordered.filter((e) => e.status === "VERIFIED").length;
   const retractedCount = ordered.filter((e) => e.status === "RETRACTED").length;
+  const mismatchCount = ordered.filter((e) => e.status === "MISMATCH_SUSPECTED").length;
   const notFoundCount = ordered.filter((e) => e.status === "NOT_FOUND").length;
   return {
     result: {
       total_found: ordered.length,
       verified_count: verifiedCount,
       retracted_count: retractedCount,
+      mismatch_count: mismatchCount,
       not_found_count: notFoundCount,
       has_disclaimer: disclaimerOk,
-      passed: notFoundCount === 0 && retractedCount === 0 && verifiedCount > 0 && disclaimerOk,
+      passed:
+        notFoundCount === 0 &&
+        retractedCount === 0 &&
+        mismatchCount === 0 &&
+        verifiedCount > 0 &&
+        disclaimerOk,
       entries: ordered,
     },
     traces,

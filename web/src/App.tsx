@@ -204,13 +204,14 @@ export function App() {
   const [evals, setEvals] = useState<EvalSummary | null>(null);
 
   const [draftText, setDraftText] = useState(
-    "Semaglutide (PMID:38241775, 10.1056/NEJMoa2032183, NCT04375241) showed sustained weight loss in adults. For educational purposes only; not medical advice.",
+    "Once-weekly semaglutide weight trial (Wilding et al., 2021, 10.1056/NEJMoa2032183, NCT03548935) and GLP-1 emergency clinicians review (PMID:38241775). For educational purposes only; not medical advice.",
   );
   const [registryInput, setRegistryInput] = useState("RxCUI:1991307, PMID:38241775");
   const [auditMode, setAuditMode] = useState<"live" | "session">("live");
   const [auditOut, setAuditOut] = useState<CitationAuditResult | null>(null);
   const [verifyOut, setVerifyOut] = useState<CitationCheckResult | null>(null);
   const [verifying, setVerifying] = useState(false);
+  const [safetyViewMode, setSafetyViewMode] = useState<"patient" | "research">("patient");
   const [recentHistory, setRecentHistory] = useState<LocalBriefEntry[]>(() => loadLocalHistory());
   const [trialFilter, setTrialFilter] = useState<"all" | "recruiting" | "adults">("all");
   const [pubmedHighEvidenceOnly, setPubmedHighEvidenceOnly] = useState(false);
@@ -390,6 +391,21 @@ export function App() {
       setError(err instanceof Error ? err.message : "Verification failed.");
     } finally {
       setVerifying(false);
+    }
+  }
+
+  async function handleAuditFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const content = (await file.text()).slice(0, 60000);
+      setDraftText(content);
+      setAuditOut(null);
+      setError(null);
+    } catch {
+      setError("Could not read selected file in browser.");
+    } finally {
+      e.target.value = "";
     }
   }
 
@@ -806,50 +822,87 @@ export function App() {
 
                 {/* Primary Evidence Card */}
                 <section className="rounded-lg border border-[#E5E7EB] bg-[#FFFFFF]">
-                  <div
-                    role="tablist"
-                    aria-label="Evidence sections"
-                    className="flex flex-wrap border-b border-[#E5E7EB] px-4"
-                  >
-                    {(
-                      [
-                        {
-                          id: "safety",
-                          label: `Drug Safety (${brief.drug_safety_reports.length})`,
-                        },
-                        {
-                          id: "trials",
-                          label: `Clinical Trials (${brief.clinical_trials.length})`,
-                        },
-                        {
-                          id: "pubmed",
-                          label: `PubMed Literature (${brief.pubmed_articles.length})`,
-                        },
-                      ] as const
-                    ).map(({ id, label }) => {
-                      const active = evidenceTab === id;
-                      return (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] px-4 py-1.5">
+                    <div
+                      role="tablist"
+                      aria-label="Evidence sections"
+                      className="flex flex-wrap"
+                    >
+                      {(
+                        [
+                          {
+                            id: "safety",
+                            label: `Drug Safety (${brief.drug_safety_reports.length})`,
+                          },
+                          {
+                            id: "trials",
+                            label: `Clinical Trials (${brief.clinical_trials.length})`,
+                          },
+                          {
+                            id: "pubmed",
+                            label: `PubMed Literature (${brief.pubmed_articles.length})`,
+                          },
+                        ] as const
+                      ).map(({ id, label }) => {
+                        const active = evidenceTab === id;
+                        return (
+                          <button
+                            key={id}
+                            role="tab"
+                            type="button"
+                            aria-selected={active}
+                            onClick={() => setEvidenceTab(id)}
+                            className={`-mb-px border-b-2 px-3 py-2.5 text-sm font-medium transition-colors ${
+                              active
+                                ? "border-[#0F766E] text-[#0F766E]"
+                                : "border-transparent text-[#4B5563] hover:text-[#111827]"
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {evidenceTab === "safety" && (
+                      <div
+                        className="inline-flex items-center rounded-md border border-[#E5E7EB] bg-[#F8F9FA] p-0.5 text-xs"
+                        role="group"
+                        aria-label="Reading view mode"
+                      >
                         <button
-                          key={id}
-                          role="tab"
                           type="button"
-                          aria-selected={active}
-                          onClick={() => setEvidenceTab(id)}
-                          className={`-mb-px border-b-2 px-3 py-3 text-sm font-medium transition-colors ${
-                            active
-                              ? "border-[#0F766E] text-[#0F766E]"
-                              : "border-transparent text-[#4B5563] hover:text-[#111827]"
+                          onClick={() => setSafetyViewMode("patient")}
+                          className={`rounded px-2.5 py-1 font-medium transition-colors ${
+                            safetyViewMode === "patient"
+                              ? "bg-[#FFFFFF] text-[#0F766E] shadow-xs"
+                              : "text-[#4B5563] hover:text-[#111827]"
                           }`}
                         >
-                          {label}
+                          Plain-English Summary
                         </button>
-                      );
-                    })}
+                        <button
+                          type="button"
+                          onClick={() => setSafetyViewMode("research")}
+                          className={`rounded px-2.5 py-1 font-medium transition-colors ${
+                            safetyViewMode === "research"
+                              ? "bg-[#FFFFFF] text-[#0F766E] shadow-xs"
+                              : "text-[#4B5563] hover:text-[#111827]"
+                          }`}
+                        >
+                          Research &amp; Clinician Stats
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   <div className="p-4 sm:p-5">
                     {evidenceTab === "safety" && (
-                      <DrugSafetyPanel reports={brief.drug_safety_reports} />
+                      <DrugSafetyPanel
+                        reports={brief.drug_safety_reports}
+                        structuredInteractions={brief.structured_interactions}
+                        viewMode={safetyViewMode}
+                      />
                     )}
 
                     {evidenceTab === "trials" && (() => {
@@ -1358,20 +1411,33 @@ export function App() {
               )}
 
               <div>
-                <label
-                  htmlFor="draft-input"
-                  className="mb-1 block text-xs font-medium text-[#374151]"
-                >
-                  {auditMode === "live"
-                    ? "Manuscript, ChatGPT/Claude Summary, or Literature Draft (extracts up to 15 PMIDs, NCT IDs & DOIs)"
-                    : "Summary Draft to Audit"}
-                </label>
+                <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    htmlFor="draft-input"
+                    className="block text-xs font-medium text-[#374151]"
+                  >
+                    {auditMode === "live"
+                      ? "Manuscript, AI Draft, or BibTeX (.bib) Bibliography (up to 40 citations · checks retractions & Frankenstein author/topic mismatches)"
+                      : "Summary Draft to Audit"}
+                  </label>
+                  {auditMode === "live" && (
+                    <label className="cursor-pointer rounded border border-[#E5E7EB] bg-[#F8F9FA] px-2.5 py-1 text-xs font-medium text-[#0F766E] hover:bg-[#F0FDFA]">
+                      Upload .bib / .txt
+                      <input
+                        type="file"
+                        accept=".bib,.txt,.md"
+                        onChange={(e) => void handleAuditFileUpload(e)}
+                        className="sr-only"
+                      />
+                    </label>
+                  )}
+                </div>
                 <textarea
                   id="draft-input"
-                  rows={5}
+                  rows={6}
                   value={draftText}
                   onChange={(e) => setDraftText(e.target.value)}
-                  placeholder="Paste AI-generated text with PMID:..., NCT..., or DOIs (10.xxxx/...) to audit live..."
+                  placeholder="Paste AI-generated text or BibTeX @article{...} with PMIDs, NCT IDs, or DOIs (10.xxxx/...) to audit live..."
                   className="w-full rounded-md border border-[#E5E7EB] bg-[#FFFFFF] p-3 text-sm leading-relaxed text-[#111827] placeholder-[#9CA3AF] focus:border-[#0F766E] focus:outline-none focus:ring-1 focus:ring-[#0F766E]"
                 />
               </div>
@@ -1396,7 +1462,7 @@ export function App() {
                       type="button"
                       onClick={() => {
                         setDraftText(
-                          "Semaglutide (PMID:38241775, 10.1056/NEJMoa2032183, NCT04375241) demonstrated weight reduction in clinical studies. For educational purposes only; not medical advice.",
+                          "Once-weekly semaglutide weight trial (Wilding et al., 2021, 10.1056/NEJMoa2032183, NCT03548935) and GLP-1 emergency clinicians review (PMID:38241775). For educational purposes only; not medical advice.",
                         );
                         setAuditOut(null);
                       }}
@@ -1408,7 +1474,19 @@ export function App() {
                       type="button"
                       onClick={() => {
                         setDraftText(
-                          "Semaglutide was confirmed in PMID:38241775 and NCT04375241, alongside fabricated citations PMID:99999999, NCT00000000, and 10.9999/fake.hallucinated.2026.",
+                          "Semaglutide obesity weight reduction was claimed in NCT04375241 (actually an atrial fibrillation screening trial), and metformin lactic acidosis by Smith et al. (2015) using DOI 10.1056/NEJMoa2032183. For educational purposes only; not medical advice.",
+                        );
+                        setAuditOut(null);
+                      }}
+                      className="rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs font-medium text-[#92400E] hover:bg-[#FEF3C7]"
+                    >
+                      Test Frankenstein mismatch catch
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraftText(
+                          "Semaglutide was evaluated in PMID:38241775, alongside fabricated citations PMID:99999999, NCT00000000, and 10.9999/fake.hallucinated.2026.",
                         );
                         setAuditOut(null);
                       }}
@@ -1471,8 +1549,8 @@ export function App() {
                       {auditOut.total_found === 0
                         ? "No PMID, NCT, or DOI identifiers detected in text"
                         : auditOut.passed
-                          ? `VERIFIED — ${auditOut.verified_count}/${auditOut.total_found} citations exist in official registries`
-                          : `FLAGGED — ${auditOut.not_found_count} not found · ${auditOut.retracted_count} retracted/updated · ${auditOut.verified_count} verified`}
+                          ? `VERIFIED — ${auditOut.verified_count}/${auditOut.total_found} citations aligned & verified`
+                          : `FLAGGED — ${auditOut.not_found_count} not found · ${auditOut.retracted_count} retracted · ${auditOut.mismatch_count ?? 0} mismatch suspected · ${auditOut.verified_count} verified`}
                     </span>
                     <span className="text-xs font-medium">
                       Disclaimer present: {auditOut.has_disclaimer ? "Yes" : "No"}
@@ -1488,7 +1566,7 @@ export function App() {
                           <th className="py-2 px-3 font-semibold uppercase">Identifier</th>
                           <th className="py-2 px-3 font-semibold uppercase">Status</th>
                           <th className="py-2 px-3 font-semibold uppercase">Source</th>
-                          <th className="py-2 px-3 font-semibold uppercase">Resolved Record</th>
+                          <th className="py-2 px-3 font-semibold uppercase">Resolved Record &amp; Attribution</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#E5E7EB] bg-[#FFFFFF]">
@@ -1496,9 +1574,11 @@ export function App() {
                           const badge =
                             entry.status === "VERIFIED"
                               ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]"
-                              : entry.status === "ERROR"
-                                ? "border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]"
-                                : "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]";
+                              : entry.status === "MISMATCH_SUSPECTED"
+                                ? "border-[#FDBA74] bg-[#FFF7ED] text-[#C2410C]"
+                                : entry.status === "ERROR"
+                                  ? "border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]"
+                                  : "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]";
                           const sourceLabel =
                             entry.kind === "PMID"
                               ? "PubMed"
@@ -1525,16 +1605,31 @@ export function App() {
                                 <span
                                   className={`inline-block rounded border px-1.5 py-0.5 font-semibold ${badge}`}
                                 >
-                                  {entry.status}
+                                  {entry.status === "MISMATCH_SUSPECTED" ? "MISMATCH" : entry.status}
                                 </span>
                               </td>
                               <td className="py-2.5 px-3 text-[#4B5563] whitespace-nowrap">
-                                {sourceLabel}
+                                <div>{sourceLabel}</div>
+                                {typeof entry.citation_count === "number" && (
+                                  <div className="text-[10.5px] text-[#6B7280]">
+                                    Cited by {entry.citation_count.toLocaleString()}
+                                  </div>
+                                )}
                               </td>
                               <td className="py-2.5 px-3 text-[#1F2937]">
                                 {entry.title && <div className="font-medium">{entry.title}</div>}
-                                {entry.detail && (
-                                  <div className="mt-0.5 text-[11px] text-[#6B7280]">{entry.detail}</div>
+                                {(entry.detail || (entry.authors?.length ?? 0) > 0) && (
+                                  <div className="mt-0.5 text-[11px] text-[#6B7280]">
+                                    {entry.authors && entry.authors.length > 0
+                                      ? `${entry.authors.join(", ")} · `
+                                      : ""}
+                                    {entry.detail}
+                                  </div>
+                                )}
+                                {entry.mismatch_reason && (
+                                  <div className="mt-1 rounded border border-[#FDBA74] bg-[#FFF7ED] px-2 py-1 text-[11px] font-medium text-[#C2410C]">
+                                    Frankenstein mismatch: {entry.mismatch_reason}
+                                  </div>
                                 )}
                               </td>
                             </tr>

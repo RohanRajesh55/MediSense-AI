@@ -8,6 +8,7 @@ export type {
   EvidenceBrief,
   FDADrugSafetyReport,
   FDARecallNotice,
+  FDAShortageNotice,
   NormalizedDrug,
   OrganImpairmentGuidance,
   PubMedArticle,
@@ -15,6 +16,7 @@ export type {
   RedFlagResult,
   SourceStatus,
   SpecialPopulations,
+  StructuredInteractionWarning,
   ToolTraceEntry,
 } from "../worker/types";
 

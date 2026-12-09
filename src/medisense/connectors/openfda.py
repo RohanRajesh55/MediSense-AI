@@ -16,6 +16,7 @@ from medisense.schemas import (
     AdverseReactionSignal,
     FDADrugSafetyReport,
     FDARecallNotice,
+    FDAShortageNotice,
     NormalizedDrug,
     OrganImpairmentGuidance,
     SpecialPopulations,
@@ -441,7 +442,10 @@ class OpenFDAConnector:
             if faers_signals:
                 await self._enrich_disproportionality(faers_search, faers_signals, traces)
 
-        recalls = await self._fetch_recalls(faers_targets, traces)
+        recalls, shortages = await asyncio.gather(
+            self._fetch_recalls(faers_targets, traces),
+            self._fetch_shortages(faers_targets, traces),
+        )
 
         if label_record is None:
             symptom_hits = _match_symptoms_against_text(symptoms or [], [], faers_signals)
@@ -450,6 +454,7 @@ class OpenFDAConnector:
                     query=drug.query,
                     normalized=drug,
                     recalls=recalls,
+                    shortages=shortages,
                     faers_top_reactions=faers_signals,
                     symptom_label_matches=symptom_hits,
                     source_urls=["https://open.fda.gov/apis/drug/"],
@@ -523,6 +528,7 @@ class OpenFDAConnector:
             special_populations=special_populations,
             organ_impairment=organ_impairment,
             recalls=recalls,
+            shortages=shortages,
             faers_top_reactions=faers_signals,
             symptom_label_matches=symptom_hits,
             source_urls=source_urls,
@@ -562,6 +568,46 @@ class OpenFDAConnector:
                     status=str(row.get("status")) if row.get("status") else None,
                     recall_initiation_date=str(rdate) if rdate else None,
                     reason_for_recall=_truncate_word_boundary(reason, 600) if reason else None,
+                )
+            )
+        return out
+
+    async def _fetch_shortages(
+        self, targets: list[str], traces: list[ToolTraceEntry]
+    ) -> list[FDAShortageNotice]:
+        """Fetch OpenFDA drug supply shortage notices non-fatally."""
+        if not targets:
+            return []
+        query = " ".join(f'"{t}"' for t in targets)
+        data, trace = await self._client.get_json(
+            "openfda.shortages",
+            f"{OPENFDA_BASE}/shortages.json",
+            params={"search": query, "limit": 3},
+            ttl_seconds=43200,
+            tool_name="openfda_shortages",
+        )
+        traces.append(trace)
+        out: list[FDAShortageNotice] = []
+        seen_names: set[str] = set()
+        for row in (data or {}).get("results") or []:
+            gname = str(row.get("generic_name") or "").strip() or None
+            avail = str(row.get("availability") or "").strip() or None
+            status = str(row.get("status") or "").strip() or None
+            rel = clean_label_text(row.get("related_info"))
+            if not (avail or status or rel):
+                continue
+            key = f"{gname or ''}|{avail or ''}|{status or ''}".lower()
+            if key in seen_names:
+                continue
+            seen_names.add(key)
+            out.append(
+                FDAShortageNotice(
+                    generic_name=gname,
+                    status=status,
+                    availability=avail,
+                    update_type=str(row.get("update_type") or "") or None,
+                    initial_posting_date=str(row.get("initial_posting_date") or "") or None,
+                    related_info=_truncate_word_boundary(rel, 350) if rel else None,
                 )
             )
         return out

@@ -547,6 +547,17 @@ def test_lite_research_features_parity(monkeypatch) -> None:
                     }
                 ]
             }
+        if url.endswith("/drug/shortages.json"):
+            return {
+                "results": [
+                    {
+                        "generic_name": "Ibuprofen Oral Suspension",
+                        "status": "Current",
+                        "availability": "Limited Availability",
+                        "related_info": "Supply constraints.",
+                    }
+                ]
+            }
         if url.endswith("/esearch.fcgi"):
             return {"esearchresult": {"idlist": ["38001122"]}}
         if url.endswith("/esummary.fcgi"):
@@ -582,6 +593,7 @@ def test_lite_research_features_parity(monkeypatch) -> None:
     assert report["faers_top_reactions"][0]["prr"] is not None
     assert report["recalls"][0]["classification"] == "Class II"
     assert report["recalls"][0]["status"] == "Ongoing"
+    assert report["shortages"][0]["availability"] == "Limited Availability"
     organ = lite._extract_organ_impairment(
         {
             "use_in_specific_populations": [
