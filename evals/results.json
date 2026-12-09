@@ -1,8 +1,8 @@
 {
   "mode": "offline-mocked",
   "summary": {
-    "total_cases": 47,
-    "passed_cases": 47,
+    "total_cases": 58,
+    "passed_cases": 58,
     "pass_rate_pct": 100.0,
     "red_flag_recall_pct": 100.0,
     "false_positive_rate_pct": 0.0,
@@ -186,6 +186,51 @@
       ]
     },
     {
+      "id": "RF-20",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-SEROTONIN-11"
+      ]
+    },
+    {
+      "id": "RF-21",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-SEROTONIN-11"
+      ]
+    },
+    {
+      "id": "RF-22",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-BLEED-07"
+      ]
+    },
+    {
+      "id": "RF-23",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ANTICOAG-12"
+      ]
+    },
+    {
+      "id": "RF-24",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ANTICOAG-12"
+      ]
+    },
+    {
       "id": "CTL-01",
       "suite": "red_flag_control",
       "passed": true,
@@ -292,6 +337,48 @@
     },
     {
       "id": "CTL-16",
+      "suite": "red_flag_control",
+      "passed": true,
+      "actual_acuity": "ROUTINE",
+      "matched_rules": []
+    },
+    {
+      "id": "CTL-17",
+      "suite": "red_flag_control",
+      "passed": true,
+      "actual_acuity": "ROUTINE",
+      "matched_rules": []
+    },
+    {
+      "id": "CTL-18",
+      "suite": "red_flag_control",
+      "passed": true,
+      "actual_acuity": "ROUTINE",
+      "matched_rules": []
+    },
+    {
+      "id": "CTL-19",
+      "suite": "red_flag_control",
+      "passed": true,
+      "actual_acuity": "ROUTINE",
+      "matched_rules": []
+    },
+    {
+      "id": "CTL-20",
+      "suite": "red_flag_control",
+      "passed": true,
+      "actual_acuity": "ROUTINE",
+      "matched_rules": []
+    },
+    {
+      "id": "CTL-21",
+      "suite": "red_flag_control",
+      "passed": true,
+      "actual_acuity": "ROUTINE",
+      "matched_rules": []
+    },
+    {
+      "id": "CTL-22",
       "suite": "red_flag_control",
       "passed": true,
       "actual_acuity": "ROUTINE",

@@ -65,7 +65,7 @@ flowchart TB
 ### Web Workbench Pages
 - **Home:** Overview, 3-step verification flow, official FDA/NIH data sources summary, FAQ accordion, and 3 one-click clinical examples (`Ozempic + type 2 diabetes`, `Advil + stomach pain`, `Emergency red-flag test`).
 - **Evidence Lookup:** Guided medication/condition/symptom form with `Cmd/Ctrl + Enter` submit, `AbortController` cancellation, triage banner, bulleted FDA label breakdowns, FAERS horizontal reaction charts, ClinicalTrials responsive table/cards, expandable PubMed citations, and collapsed `Technical Source Log`.
-- **Emergency Guide:** Reference table/cards of the 10 red-flag rules plus an interactive phrasing/negation tester using international emergency wording (`112 / 911 / 999`).
+- **Emergency Guide:** Reference table/cards of the 12 red-flag rules plus an interactive phrasing/negation tester using international emergency wording (`112 / 911 / 999`).
 - **Citation Checker:** Deterministic verifier for checking drafted summaries against verified `PMID`/`NCT`/`RxCUI` IDs.
 - **Guide & Legal Policies:** Plain-English user guide, unobtrusive developer integration snippets (MCP, REST API, CLI), collapsible engineering regression summary, and footer-linked **Disclaimer**, **Privacy Policy**, and **Terms of Use**.
 
@@ -131,7 +131,7 @@ Explore the MediSense MCP server listing on **[Glama (`glama.ai/mcp/servers/Roha
 ## Offline Regression & Safety Suite
 
 > [!NOTE]
-> The 47-vignette suite ([evals/results.md](evals/results.md)) is an **offline mocked regression & safety check** for engineers and contributors—verifying rule triggers, negation handling, mocked RxNorm/OpenFDA mapping, and fake-ID blocking—not a clinical accuracy study.
+> The 58-vignette suite ([evals/results.md](evals/results.md)) is an **offline mocked regression & safety check** for engineers and contributors—verifying rule triggers, negation handling, mocked RxNorm/OpenFDA mapping, and fake-ID blocking—not a clinical accuracy study.
 
 ```bash
 ruff check src tests evals scripts skills
@@ -143,9 +143,9 @@ cd web && npm test && npm run build
 
 | Suite | Result | Coverage |
 | :--- | :---: | :--- |
-| **Offline Regression Total** | **47/47 (100.0%)** | Deterministic mocked API + rule vignettes |
-| **Emergency Red-Flag Recall** | **100.0%** | 19/19 critical patterns (ACS, stroke, SJS/TEN, airway, sepsis, GI bleed, crisis) |
-| **Negation & Family History Controls** | **0.0% FP** | 0/16 false alarms across negated & relative-history phrases |
+| **Offline Regression Total** | **58/58 (100.0%)** | Deterministic mocked API + rule vignettes |
+| **Emergency Red-Flag Recall** | **100.0%** | 24/24 critical patterns (ACS, stroke, SJS/TEN, airway, sepsis, GI bleed, crisis, serotonin syndrome, anticoagulant bleeding, multilingual) |
+| **Negation & Family History Controls** | **0.0% FP** | 0/22 false alarms across negated & relative-history phrases |
 | **Medication Mapping (Mocked)** | **100.0%** | 6/6 brand/typo normalization, `openfda.rxcui` lookup & overlap checks |
 | **Citation & Disclaimer Gate** | **100.0%** | 6/6 fabricated `PMID`/`NCT`/`RxCUI` IDs & missing disclaimers blocked |
 
@@ -172,7 +172,7 @@ MediSense-AI/
 ├── src/medisense/                 # Python library, FastAPI & MCP server (medisense-mcp)
 ├── skills/medisense-evidence-brief/  # Portable zero-dep SKILL.md bundle
 ├── scripts/validate_skill.py      # Frontmatter/link/security validator & ZIP packager
-├── evals/                         # 47-vignette regression & safety suite
+├── evals/                         # 58-vignette regression & safety suite
 └── tests/                         # Python unit, mocked HTTP, FastAPI, MCP & parity tests
 ```
 

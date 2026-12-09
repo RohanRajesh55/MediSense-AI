@@ -1,7 +1,7 @@
 # MediSense Evaluation Scorecard
 
 - **Mode:** `offline-mocked`
-- **Overall Pass Rate:** 47/47 (100.0%)
+- **Overall Pass Rate:** 58/58 (100.0%)
 - **Emergency Red-Flag Recall:** 100.0%
 - **Negation Control False-Positive Rate:** 0.0%
 - **RxNorm + OpenFDA Safety Accuracy:** 100.0%
@@ -28,6 +28,11 @@
 | RF-17 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ACS-01"]}` |
 | RF-18 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ACS-01"]}` |
 | RF-19 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ACS-01"]}` |
+| RF-20 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-SEROTONIN-11"]}` |
+| RF-21 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-SEROTONIN-11"]}` |
+| RF-22 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-BLEED-07"]}` |
+| RF-23 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ANTICOAG-12"]}` |
+| RF-24 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ANTICOAG-12"]}` |
 | CTL-01 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": []}` |
 | CTL-02 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": []}` |
 | CTL-03 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": []}` |
@@ -44,6 +49,12 @@
 | CTL-14 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": []}` |
 | CTL-15 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": []}` |
 | CTL-16 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": []}` |
+| CTL-17 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": []}` |
+| CTL-18 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": []}` |
+| CTL-19 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": []}` |
+| CTL-20 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": []}` |
+| CTL-21 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": []}` |
+| CTL-22 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": []}` |
 | DRUG-01 | `drug_safety` | PASS | `{"ingredient": "ibuprofen", "rxcui": "153010", "has_boxed_warning": true, "symptom_matches": ["stomach pain (FDA label)"]}` |
 | DRUG-02 | `drug_safety` | PASS | `{"ingredient": "semaglutide", "rxcui": "2200644", "has_boxed_warning": true, "symptom_matches": ["nausea (FDA label & FAERS)"]}` |
 | DRUG-03 | `drug_safety` | PASS | `{"ingredient": "lamotrigine", "rxcui": "28439", "has_boxed_warning": true, "symptom_matches": ["rash (FDA label & FAERS)"]}` |

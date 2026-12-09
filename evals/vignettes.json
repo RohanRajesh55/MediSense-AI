@@ -152,6 +152,46 @@
     "expected_emergency": true
   },
   {
+    "id": "RF-20",
+    "suite": "red_flag_emergency",
+    "symptoms": ["severe agitation", "muscle rigidity", "clonus"],
+    "context": "Started tramadol last week while on sertraline",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
+    "id": "RF-21",
+    "suite": "red_flag_emergency",
+    "symptoms": ["shivering", "overactive reflexes"],
+    "context": "Took extra fluoxetine doses together with a migraine triptan",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
+    "id": "RF-22",
+    "suite": "red_flag_emergency",
+    "symptoms": ["dark tarry stools"],
+    "context": "On apixaban for atrial fibrillation",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
+    "id": "RF-23",
+    "suite": "red_flag_emergency",
+    "symptoms": ["nosebleed that won't stop"],
+    "context": "Taking warfarin",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
+    "id": "RF-24",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "Fell and hit my head this morning; I take Eliquis",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
     "id": "CTL-01",
     "suite": "red_flag_control",
     "symptoms": ["sneezing", "mild runny nose"],
@@ -276,6 +316,54 @@
     "suite": "red_flag_control",
     "symptoms": ["gas"],
     "context": "Sans douleur à la poitrine, sans essoufflement",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false
+  },
+  {
+    "id": "CTL-17",
+    "suite": "red_flag_control",
+    "symptoms": ["mild nausea"],
+    "context": "Started sertraline last week; no rigidity or clonus",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false
+  },
+  {
+    "id": "CTL-18",
+    "suite": "red_flag_control",
+    "symptoms": ["mild headache"],
+    "context": "My mother had a severe nosebleed on warfarin last year",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false
+  },
+  {
+    "id": "CTL-19",
+    "suite": "red_flag_control",
+    "symptoms": ["fatigue"],
+    "context": "My brother had clonus and rigidity on sertraline",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false
+  },
+  {
+    "id": "CTL-20",
+    "suite": "red_flag_control",
+    "symptoms": ["mild bruising"],
+    "context": "On warfarin; no black stools or blood in urine",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false
+  },
+  {
+    "id": "CTL-21",
+    "suite": "red_flag_control",
+    "symptoms": ["easy bruising"],
+    "context": "Family history of bleeding that won't stop; I take apixaban",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false
+  },
+  {
+    "id": "CTL-22",
+    "suite": "red_flag_control",
+    "symptoms": ["black stools"],
+    "context": "Started iron tablets last week",
     "expected_acuity": "ROUTINE",
     "expected_emergency": false
   },

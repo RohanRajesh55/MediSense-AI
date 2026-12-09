@@ -45,7 +45,7 @@ const RED_FLAG_GUIDE = [
   {
     code: "RF-BLEED-07",
     group: "Acute Bleeding",
-    examples: "Vomiting blood, coughing up blood, black tarry stools, uncontrolled bleeding",
+    examples: "Vomiting blood, coughing up blood, black or dark tarry stools, uncontrolled bleeding",
     level: "EMERGENCY",
     action: "Seek immediate emergency stabilization.",
   },
@@ -56,6 +56,22 @@ const RED_FLAG_GUIDE = [
     level: "EMERGENCY",
     action:
       "Contact your local emergency number (e.g., 112 / 911 / 999) or local crisis helpline immediately (e.g., 988 in US/Canada).",
+  },
+  {
+    code: "RF-SEROTONIN-11",
+    group: "Serotonin Syndrome",
+    examples:
+      "Clonus, muscle jerking, overactive reflexes, or rigidity while taking SSRIs/SNRIs, tramadol, triptans, linezolid, or other serotonergic medicines",
+    level: "EMERGENCY",
+    action: "Seek immediate emergency care and bring a list of all medicines and supplements.",
+  },
+  {
+    code: "RF-ANTICOAG-12",
+    group: "Bleeding on Blood Thinners",
+    examples:
+      "Nosebleed that won't stop, black or dark stools, blood in urine, or any head injury while on warfarin, apixaban, rivaroxaban, or similar",
+    level: "EMERGENCY",
+    action: "Seek immediate emergency care and tell staff which blood thinner you take.",
   },
   {
     code: "RF-URGENT-09 / 10",

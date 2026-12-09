@@ -182,3 +182,49 @@ def test_accented_words_do_not_match_short_negation_cues() -> None:
     # "pasó" must not be read as the French cue "pas" (parity with the TS Worker).
     res = screen_red_flags([], context_text="Me pasó dolor de pecho fuerte")
     assert res.is_emergency is True
+
+
+def test_serotonin_syndrome_requires_serotonergic_context() -> None:
+    res = screen_red_flags(
+        ["severe agitation", "muscle rigidity", "clonus"],
+        context_text="Started tramadol last week while on sertraline",
+    )
+    assert res.is_emergency is True
+    assert any(m.rule_id == "RF-SEROTONIN-11" for m in res.matches)
+
+    no_drug = screen_red_flags(["muscle rigidity"], context_text="after a long gym session")
+    assert not any(m.rule_id == "RF-SEROTONIN-11" for m in no_drug.matches)
+
+    negated = screen_red_flags(["mild nausea"], context_text="On sertraline; no rigidity or clonus")
+    assert negated.acuity == "ROUTINE"
+
+
+def test_anticoagulant_bleeding_and_head_injury_escalate() -> None:
+    for symptoms, context in (
+        (["nosebleed that won't stop"], "Taking warfarin"),
+        (["black stools"], "on Xarelto"),
+        ([], "Fell and hit my head this morning; I take Eliquis"),
+    ):
+        res = screen_red_flags(symptoms, context_text=context)
+        assert any(m.rule_id == "RF-ANTICOAG-12" for m in res.matches), context
+        assert res.is_emergency is True
+
+    melena = screen_red_flags(["dark tarry stools"])
+    assert any(m.rule_id == "RF-BLEED-07" for m in melena.matches)
+
+
+def test_anticoagulant_rule_respects_negation_and_family_history() -> None:
+    iron = screen_red_flags(["black stools"], context_text="Started iron tablets")
+    assert iron.acuity == "ROUTINE"
+    assert (
+        screen_red_flags(
+            ["mild bruising"], context_text="On warfarin; no black stools or blood in urine"
+        ).acuity
+        == "ROUTINE"
+    )
+    assert (
+        screen_red_flags(
+            ["mild headache"], context_text="My mother had a severe nosebleed on warfarin"
+        ).acuity
+        == "ROUTINE"
+    )
