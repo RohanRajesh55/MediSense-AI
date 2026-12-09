@@ -8,6 +8,15 @@ authors:
     family-names: "Rajesh"
 license: MIT
 version: "2.1.0"
+date-released: "2026-12-09"
+doi: "10.5281/zenodo.24993317"
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.24993317"
+    description: "Zenodo archive for release v2.1.0"
+  - type: doi
+    value: "10.5281/zenodo.24993316"
+    description: "Concept DOI representing all versions of MediSense-AI"
 repository-code: "https://github.com/RohanRajesh55/MediSense-AI"
 url: "https://medisense-ai.pages.dev"
 abstract: >
