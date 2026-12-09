@@ -155,21 +155,37 @@ def _bib_author_surnames(author_str: str) -> list[str]:
     return surnames[:5]
 
 
+_PRIOR_CITE_BOUNDARY_RE = re.compile(
+    r"(?:PMID[:\s#-]*\d{5,9}|NCT\d{8}|10\.\d{4,9}/[^\s,;\]\)\}\"'<>]+)\s*(?:\)\s*[,;]?\s*(?:and\b)?|[.;]\s*)",
+    re.IGNORECASE,
+)
+
+
 def _prose_claim_window(text: str, start: int, end: int) -> tuple[str, list[str], str | None]:
     left = max(0, start - 150)
-    right = min(len(text), end + 70)
-    window = " ".join(text[left:right].split())
-    sent_start = max(window.rfind(". ", 0, start - left), window.rfind("\n", 0, start - left))
-    sentence = window[sent_start + 2 :] if sent_start >= 0 else window
+    right = min(len(text), end + 50)
+    pre = text[left:start]
+    # Trim at sentence break so prior-sentence authors/years never bleed into this citation
+    cut = 0
+    for m in re.finditer(r"(?:[.!?]\s+(?=[A-Z(\"'])|\n)", pre):
+        cut = max(cut, m.end())
+    for m in _PRIOR_CITE_BOUNDARY_RE.finditer(pre):
+        cut = max(cut, m.end())
+    pre = pre[cut:]
+    tail = text[start:right]
+    tail_break = re.search(r"(?:[.!?]\s|\n)", tail[end - start :])
+    if tail_break is not None:
+        tail = tail[: (end - start) + tail_break.start() + 1]
+    clause = " ".join(f"{pre}{tail}".split())
     authors: list[str] = []
     for pat in (_AUTHOR_ET_AL_RE, _AUTHOR_PAREN_RE):
-        for m in pat.finditer(window):
+        for m in pat.finditer(clause):
             cand = m.group(1)
             if cand not in authors and cand.lower() not in _STOPWORDS:
                 authors.append(cand)
-    year_matches = _YEAR_RE.findall(window[max(0, len(window) - 140) :])
+    year_matches = _YEAR_RE.findall(clause)
     year = year_matches[-1] if len(year_matches) == 1 else None
-    return sentence[:240], authors[:3], year
+    return clause[:240], authors[:3], year
 
 
 def parse_citation_targets(text: str, max_items: int = 40) -> list[CitationTarget]:

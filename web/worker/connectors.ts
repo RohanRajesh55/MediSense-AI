@@ -1877,22 +1877,38 @@ function proseClaimWindow(
   end: number,
 ): { excerpt: string; authors: string[]; year: string | null } {
   const left = Math.max(0, start - 150);
-  const right = Math.min(text.length, end + 70);
-  const window = text.slice(left, right).replace(/\s+/g, " ").trim();
+  const right = Math.min(text.length, end + 50);
+  let pre = text.slice(left, start);
+  let cut = 0;
+  for (const m of pre.matchAll(/(?:[.!?]\s+(?=[A-Z("'])|\n)/g)) {
+    cut = Math.max(cut, (m.index ?? 0) + m[0].length);
+  }
+  for (const m of pre.matchAll(
+    /(?:PMID[:\s#-]*\d{5,9}|NCT\d{8}|10\.\d{4,9}\/[^\s,;\]\)\}"'<>]+)\s*(?:\)\s*[,;]?\s*(?:and\b)?|[.;]\s*)/gi,
+  )) {
+    cut = Math.max(cut, (m.index ?? 0) + m[0].length);
+  }
+  pre = pre.slice(cut);
+  let tail = text.slice(start, right);
+  const tailBreak = tail.slice(end - start).match(/(?:[.!?]\s|\n)/);
+  if (tailBreak && tailBreak.index !== undefined) {
+    tail = tail.slice(0, end - start + tailBreak.index + 1);
+  }
+  const clause = `${pre}${tail}`.replace(/\s+/g, " ").trim();
   const authors: string[] = [];
   const etAlRe = /\b([A-Z][a-z\u00c0-\u017f'-]{2,})\s+(?:et\s+al\.?|(?:and|&)\s+[A-Z][a-z\u00c0-\u017f'-]{2,})\b/g;
   const parenRe = /\(\s*([A-Z][a-z\u00c0-\u017f'-]{2,})[,\s]+(?:19|20)\d{2}\b/g;
   for (const pat of [etAlRe, parenRe]) {
-    for (const m of window.matchAll(pat)) {
+    for (const m of clause.matchAll(pat)) {
       const cand = m[1];
       if (!authors.includes(cand) && !AUDIT_STOPWORDS.has(cand.toLowerCase())) {
         authors.push(cand);
       }
     }
   }
-  const years = window.slice(Math.max(0, window.length - 140)).match(/\b(?:19|20)\d{2}\b/g) ?? [];
+  const years = clause.match(/\b(?:19|20)\d{2}\b/g) ?? [];
   return {
-    excerpt: window.slice(0, 240),
+    excerpt: clause.slice(0, 240),
     authors: authors.slice(0, 3),
     year: years.length === 1 ? years[0] : null,
   };
