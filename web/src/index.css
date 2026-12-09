@@ -13,3 +13,67 @@
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   }
 }
+
+/* Doctor-visit print view: only the PrintableBrief summary is printed. */
+.print-only {
+  display: none;
+}
+
+@media print {
+  .print-root > :not(.print-only) {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000;
+  }
+
+  .print-brief {
+    max-width: 100%;
+    font-size: 11pt;
+    line-height: 1.45;
+  }
+
+  .print-brief h1 {
+    font-size: 16pt;
+    font-weight: 700;
+    margin: 0 0 8pt;
+  }
+
+  .print-brief h2 {
+    font-size: 12.5pt;
+    font-weight: 600;
+    margin: 14pt 0 4pt;
+    break-after: avoid;
+  }
+
+  .print-brief p {
+    margin: 0 0 4pt;
+  }
+
+  .print-brief ul {
+    list-style: disc;
+    margin: 0 0 4pt 16pt;
+  }
+
+  .print-brief section,
+  .print-brief li {
+    break-inside: avoid;
+  }
+
+  .print-disclaimer {
+    border: 1px solid #000000;
+    padding: 6pt 8pt;
+    margin: 8pt 0 !important;
+  }
+
+  @page {
+    margin: 16mm;
+  }
+}

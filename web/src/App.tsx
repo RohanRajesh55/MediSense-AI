@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchEvals, runEvidenceBrief, verifyDraftCitations } from "./api";
 import { DrugSafetyPanel } from "./components/DrugSafetyPanel";
+import { PrintableBrief } from "./components/PrintableBrief";
 import { EmergencyGuideView } from "./components/EmergencyGuideView";
 import { GuideView } from "./components/GuideView";
 import { HomeView } from "./components/HomeView";
 import { LegalViews } from "./components/LegalViews";
+import { downloadBriefMarkdown } from "./utils/briefExport";
 import type {
   CitationCheckResult,
   EvalSummary,
@@ -383,8 +385,13 @@ export function App() {
     (s) => s.status === "error" || s.status === "partial",
   );
 
+  // Only the Evidence Lookup page swaps in the print summary; other pages print normally.
+  const printableBrief = view === "workbench" && !loading ? brief : null;
+
   return (
-    <div className="flex min-h-screen flex-col bg-[#F8F9FA] text-[#111827]">
+    <div
+      className={`${printableBrief ? "print-root " : ""}flex min-h-screen flex-col bg-[#F8F9FA] text-[#111827]`}
+    >
       {/* Responsive Clinical Header (clean single row on mobile & desktop, zero version clutter) */}
       <header className="sticky top-0 z-20 border-b border-[#E5E7EB] bg-[#FFFFFF]">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
@@ -682,6 +689,23 @@ export function App() {
             {/* Results Hierarchy */}
             {!loading && brief && (
               <div aria-live="polite" className="space-y-5">
+                {/* Client-side appointment-prep export (nothing is uploaded or stored) */}
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => downloadBriefMarkdown(brief)}
+                    className="rounded-md border border-[#E5E7EB] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#0F766E] hover:bg-[#F0FDFA]"
+                  >
+                    Download summary (.md)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="rounded-md border border-[#E5E7EB] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#0F766E] hover:bg-[#F0FDFA]"
+                  >
+                    Print / save as PDF
+                  </button>
+                </div>
                 {failedSources.length > 0 && (
                   <div
                     role="status"
@@ -1325,6 +1349,7 @@ export function App() {
           </div>
         </div>
       </footer>
+      {printableBrief && <PrintableBrief brief={printableBrief} />}
     </div>
   );
 }
