@@ -68,6 +68,6 @@ An offline deterministic benchmark (`evals/run_evals.py`) executes 60 clinical v
 | RxNorm + OpenFDA Label/Synonym Accuracy (8 cases) | **100.0%** | -- |
 | Hallucinated Citation & Disclaimer Catch Rate (6 cases) | **100.0%** | -- |
 
-Unit, integration, security (zero `innerHTML`, zero D1 PHI persistence, trusted proxy rate limiting), and cross-runtime parity tests run continuously via GitHub Actions across Python (`pytest`, `ruff`, standalone ZIP skill smoke tests) and Node/TypeScript (`npm test`, Vite production build).
+Unit, integration, security (zero `innerHTML`, zero D1 PHI persistence, trusted proxy rate limiting), and cross-runtime parity tests run continuously via GitHub Actions across Python (`pytest`, `ruff`, standalone ZIP skill smoke tests) and Node/TypeScript (`npm test`, Vite production build). Released source archives are preserved on Zenodo (`10.5281/zenodo.24993317`; all-versions concept DOI `10.5281/zenodo.24993316`).
 
 # References
