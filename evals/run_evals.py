@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reproducible 28-vignette eval suite for MediSense safety, normalization, and grounding."""
+"""Reproducible offline vignette eval suite for safety, normalization, and grounding."""
 
 from __future__ import annotations
 
