@@ -15,7 +15,9 @@ from medisense.safety.faers_signals import compute_disproportionality
 from medisense.schemas import (
     AdverseReactionSignal,
     FDADrugSafetyReport,
+    FDARecallNotice,
     NormalizedDrug,
+    OrganImpairmentGuidance,
     SpecialPopulations,
     ToolTraceEntry,
 )
@@ -219,6 +221,49 @@ def _to_bullets(
 _FULL_LABEL_MAX_CHARS = 16000
 
 
+_RENAL_RE = re.compile(
+    r"\b(?:renal|kidney|egfr|creatinine\s+clearance|crcl|dialysis|hemodialysis|nephrotox)\b",
+    re.IGNORECASE,
+)
+_HEPATIC_RE = re.compile(
+    r"\b(?:hepatic|liver|cirrhosis|transaminase|ast|alt|bilirubin|child-pugh|hepatotox)\b",
+    re.IGNORECASE,
+)
+
+
+def _extract_organ_impairment(label_record: dict) -> OrganImpairmentGuidance:
+    """Extract concise renal and hepatic dosing/safety sentences from FDA SPL text."""
+    sources = [
+        label_record.get("renal_impairment"),
+        label_record.get("hepatic_impairment"),
+        label_record.get("use_in_specific_populations"),
+        label_record.get("dosage_and_administration"),
+        label_record.get("warnings_and_cautions") or label_record.get("warnings"),
+        label_record.get("contraindications"),
+    ]
+    joined = clean_label_text([clean_label_text(s) for s in sources if s])
+    if not joined:
+        return OrganImpairmentGuidance()
+
+    renal: list[str] = []
+    hepatic: list[str] = []
+    seen_r: set[str] = set()
+    seen_h: set[str] = set()
+    for sentence in _split_sentences(joined):
+        s = sentence.strip()
+        if len(s) < 20:
+            continue
+        clipped = _truncate_word_boundary(s, 360)
+        key = clipped.lower()
+        if _RENAL_RE.search(s) and key not in seen_r and len(renal) < 4:
+            seen_r.add(key)
+            renal.append(clipped)
+        if _HEPATIC_RE.search(s) and key not in seen_h and len(hepatic) < 4:
+            seen_h.add(key)
+            hepatic.append(clipped)
+    return OrganImpairmentGuidance(renal=renal, hepatic=hepatic)
+
+
 def _extract_full_sections(label_record: dict) -> dict[str, str]:
     """Build full clean FDA narrative sections (word-boundary capped for payload safety)."""
     fallback_preg = clean_label_text(label_record.get("pregnancy_or_breast_feeding"))
@@ -396,12 +441,15 @@ class OpenFDAConnector:
             if faers_signals:
                 await self._enrich_disproportionality(faers_search, faers_signals, traces)
 
+        recalls = await self._fetch_recalls(faers_targets, traces)
+
         if label_record is None:
             symptom_hits = _match_symptoms_against_text(symptoms or [], [], faers_signals)
             return (
                 FDADrugSafetyReport(
                     query=drug.query,
                     normalized=drug,
+                    recalls=recalls,
                     faers_top_reactions=faers_signals,
                     symptom_label_matches=symptom_hits,
                     source_urls=["https://open.fda.gov/apis/drug/"],
@@ -442,6 +490,7 @@ class OpenFDAConnector:
         )
 
         full_sections = _extract_full_sections(label_record)
+        organ_impairment = _extract_organ_impairment(label_record)
         symptom_hits = _match_symptoms_against_text(
             symptoms or [],
             [
@@ -472,6 +521,8 @@ class OpenFDAConnector:
             contraindications_summary=contraindications,
             full_label_sections=full_sections,
             special_populations=special_populations,
+            organ_impairment=organ_impairment,
+            recalls=recalls,
             faers_top_reactions=faers_signals,
             symptom_label_matches=symptom_hits,
             source_urls=source_urls,
@@ -480,6 +531,40 @@ class OpenFDAConnector:
             section: clean_label_text(label_record.get(section)) for section in LABEL_SECTIONS
         }
         return report, traces
+
+    async def _fetch_recalls(
+        self, targets: list[str], traces: list[ToolTraceEntry]
+    ) -> list[FDARecallNotice]:
+        """Fetch recent Class I/II OpenFDA drug enforcement recall notices non-fatally."""
+        if not targets:
+            return []
+        query = " AND ".join(f'openfda.generic_name:"{t}"' for t in targets)
+        data, trace = await self._client.get_json(
+            "openfda.recalls",
+            f"{OPENFDA_BASE}/enforcement.json",
+            params={"search": query, "limit": 3},
+            ttl_seconds=86400,
+            tool_name="openfda_recalls",
+        )
+        traces.append(trace)
+        out: list[FDARecallNotice] = []
+        for row in (data or {}).get("results") or []:
+            classification = str(row.get("classification") or "")
+            if classification and classification not in {"Class I", "Class II"}:
+                continue
+            reason = clean_label_text(row.get("reason_for_recall"))
+            rnum = row.get("recall_number")
+            rdate = row.get("recall_initiation_date")
+            out.append(
+                FDARecallNotice(
+                    recall_number=str(rnum) if rnum else None,
+                    classification=classification or None,
+                    status=str(row.get("status")) if row.get("status") else None,
+                    recall_initiation_date=str(rdate) if rdate else None,
+                    reason_for_recall=_truncate_word_boundary(reason, 600) if reason else None,
+                )
+            )
+        return out
 
     async def _enrich_disproportionality(
         self,

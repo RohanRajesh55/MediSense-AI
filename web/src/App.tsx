@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { fetchEvals, runEvidenceBrief, verifyDraftCitations } from "./api";
+import { auditLiveCitations, fetchEvals, runEvidenceBrief, verifyDraftCitations } from "./api";
 import { DrugSafetyPanel } from "./components/DrugSafetyPanel";
 import { ExpandableText } from "./components/ExpandableText";
 import { PrintableBrief } from "./components/PrintableBrief";
@@ -8,7 +8,9 @@ import { GuideView } from "./components/GuideView";
 import { HomeView } from "./components/HomeView";
 import { LegalViews } from "./components/LegalViews";
 import { downloadBriefJson, downloadBriefMarkdown } from "./utils/briefExport";
+import { splitEligibilityCriteria } from "./utils/formatFda";
 import type {
+  CitationAuditResult,
   CitationCheckResult,
   EvalSummary,
   EvidenceBrief,
@@ -202,9 +204,11 @@ export function App() {
   const [evals, setEvals] = useState<EvalSummary | null>(null);
 
   const [draftText, setDraftText] = useState(
-    "Semaglutide (RxCUI:1991307) was evaluated in PMID:38241775. For educational purposes only; not medical advice.",
+    "Semaglutide (PMID:38241775, 10.1056/NEJMoa2032183, NCT04375241) showed sustained weight loss in adults. For educational purposes only; not medical advice.",
   );
   const [registryInput, setRegistryInput] = useState("RxCUI:1991307, PMID:38241775");
+  const [auditMode, setAuditMode] = useState<"live" | "session">("live");
+  const [auditOut, setAuditOut] = useState<CitationAuditResult | null>(null);
   const [verifyOut, setVerifyOut] = useState<CitationCheckResult | null>(null);
   const [verifying, setVerifying] = useState(false);
   const [recentHistory, setRecentHistory] = useState<LocalBriefEntry[]>(() => loadLocalHistory());
@@ -366,17 +370,22 @@ export function App() {
     e.preventDefault();
     setVerifying(true);
     setError(null);
-    const parsedRegistry = registryInput
-      .split(",")
-      .map((x) => x.trim())
-      .filter(Boolean);
     try {
-      const result = await verifyDraftCitations({
-        text: draftText,
-        verified_registry: parsedRegistry,
-        require_disclaimer: true,
-      });
-      setVerifyOut(result);
+      if (auditMode === "live") {
+        const res = await auditLiveCitations({ text: draftText });
+        setAuditOut(res);
+      } else {
+        const parsedRegistry = registryInput
+          .split(",")
+          .map((x) => x.trim())
+          .filter(Boolean);
+        const result = await verifyDraftCitations({
+          text: draftText,
+          verified_registry: parsedRegistry,
+          require_disclaimer: true,
+        });
+        setVerifyOut(result);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Verification failed.");
     } finally {
@@ -944,15 +953,40 @@ export function App() {
                                       )}
                                     </div>
                                   )}
-                                  {trial.eligibility_excerpt && (
-                                    <p className="mt-2 text-[13.5px] leading-[1.65] text-[#374151]">
-                                      <ExpandableText
-                                        text={trial.eligibility_excerpt}
-                                        previewChars={240}
-                                        preserveLineBreaks
-                                      />
-                                    </p>
-                                  )}
+                                  {(() => {
+                                    const { inclusion, exclusion } = splitEligibilityCriteria(
+                                      trial.eligibility_excerpt,
+                                    );
+                                    if (!inclusion && !exclusion) return null;
+                                    return (
+                                      <div className="mt-2 space-y-1.5 text-[13.5px] leading-[1.65] text-[#374151]">
+                                        {inclusion && (
+                                          <div>
+                                            <span className="font-semibold text-[#065F46]">
+                                              Inclusion Criteria:{" "}
+                                            </span>
+                                            <ExpandableText
+                                              text={inclusion}
+                                              previewChars={190}
+                                              preserveLineBreaks
+                                            />
+                                          </div>
+                                        )}
+                                        {exclusion && (
+                                          <div>
+                                            <span className="font-semibold text-[#92400E]">
+                                              Exclusion Criteria:{" "}
+                                            </span>
+                                            <ExpandableText
+                                              text={exclusion}
+                                              previewChars={190}
+                                              preserveLineBreaks
+                                            />
+                                          </div>
+                                        )}
+                                      </div>
+                                    );
+                                  })()}
                                   {trial.locations.length > 0 && (
                                     <p className="mt-1 text-[#6B7280]">
                                       Sites: {trial.locations.join(" · ")}
@@ -1010,15 +1044,40 @@ export function App() {
                                             )}
                                           </div>
                                         )}
-                                        {trial.eligibility_excerpt && (
-                                          <p className="mt-1.5 max-w-[65ch] text-[13.5px] leading-[1.65] text-[#374151]">
-                                            <ExpandableText
-                                              text={trial.eligibility_excerpt}
-                                              previewChars={240}
-                                              preserveLineBreaks
-                                            />
-                                          </p>
-                                        )}
+                                        {(() => {
+                                          const { inclusion, exclusion } = splitEligibilityCriteria(
+                                            trial.eligibility_excerpt,
+                                          );
+                                          if (!inclusion && !exclusion) return null;
+                                          return (
+                                            <div className="mt-1.5 max-w-[65ch] space-y-1 text-[13.5px] leading-[1.65] text-[#374151]">
+                                              {inclusion && (
+                                                <div>
+                                                  <span className="font-semibold text-[#065F46]">
+                                                    Inclusion Criteria:{" "}
+                                                  </span>
+                                                  <ExpandableText
+                                                    text={inclusion}
+                                                    previewChars={190}
+                                                    preserveLineBreaks
+                                                  />
+                                                </div>
+                                              )}
+                                              {exclusion && (
+                                                <div>
+                                                  <span className="font-semibold text-[#92400E]">
+                                                    Exclusion Criteria:{" "}
+                                                  </span>
+                                                  <ExpandableText
+                                                    text={exclusion}
+                                                    previewChars={190}
+                                                    preserveLineBreaks
+                                                  />
+                                                </div>
+                                              )}
+                                            </div>
+                                          );
+                                        })()}
                                         {trial.locations.length > 0 && (
                                           <p className="mt-1 text-xs text-[#6B7280]">
                                             Sites: {trial.locations.join(" · ")}
@@ -1233,49 +1292,87 @@ export function App() {
             className="mx-auto max-w-[72ch] rounded-lg border border-[#E5E7EB] bg-[#FFFFFF] p-5 sm:p-6"
           >
             <h1 id="verifier-heading" className="text-base font-semibold text-[#111827]">
-              Citation Grounding &amp; Disclaimer Checker
+              Live Citation Auditor &amp; Grounding Checker
             </h1>
-            <p className="mt-1 text-sm text-[#4B5563]">
-              AI assistants sometimes invent plausible-looking medical IDs. Use this tool to verify
-              that every cited{" "}
-              <code className="rounded bg-[#F3F4F6] px-1 py-0.5 text-xs">PMID</code>,{" "}
-              <code className="rounded bg-[#F3F4F6] px-1 py-0.5 text-xs">NCT</code>, and{" "}
-              <code className="rounded bg-[#F3F4F6] px-1 py-0.5 text-xs">RxCUI</code> appears in
-              verified session results and includes a non-diagnostic notice.
+            <p className="mt-1 max-w-[70ch] text-sm leading-relaxed text-[#4B5563]">
+              Verify AI-generated literature drafts or student manuscripts against live{" "}
+              <strong className="font-medium text-[#111827]">PubMed</strong> ({" "}
+              <code className="rounded bg-[#F3F4F6] px-1 py-0.5 text-xs">PMID</code>),{" "}
+              <strong className="font-medium text-[#111827]">ClinicalTrials.gov v2</strong> ({" "}
+              <code className="rounded bg-[#F3F4F6] px-1 py-0.5 text-xs">NCT</code>), and{" "}
+              <strong className="font-medium text-[#111827]">Crossref</strong> ({" "}
+              <code className="rounded bg-[#F3F4F6] px-1 py-0.5 text-xs">DOI</code> + retraction checks),
+              or check session outputs against verified{" "}
+              <code className="rounded bg-[#F3F4F6] px-1 py-0.5 text-xs">RxCUI</code> IDs.
             </p>
 
+            <div className="mt-4 flex flex-wrap gap-2 border-b border-[#E5E7EB] pb-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuditMode("live");
+                  setError(null);
+                }}
+                className={`rounded-md px-3 py-1.5 text-xs font-semibold ${
+                  auditMode === "live"
+                    ? "bg-[#0F766E] text-[#FFFFFF]"
+                    : "border border-[#E5E7EB] bg-[#F8F9FA] text-[#4B5563] hover:text-[#111827]"
+                }`}
+              >
+                Live Registry Audit (PubMed · ClinicalTrials · Crossref)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuditMode("session");
+                  setError(null);
+                }}
+                className={`rounded-md px-3 py-1.5 text-xs font-semibold ${
+                  auditMode === "session"
+                    ? "bg-[#0F766E] text-[#FFFFFF]"
+                    : "border border-[#E5E7EB] bg-[#F8F9FA] text-[#4B5563] hover:text-[#111827]"
+                }`}
+              >
+                Session Output Allowlist Check
+              </button>
+            </div>
+
             <form onSubmit={(e) => void handleVerifyDraft(e)} className="mt-4 space-y-4">
-              <div>
-                <label
-                  htmlFor="registry-input"
-                  className="mb-1 block text-xs font-medium text-[#374151]"
-                >
-                  Verified Reference IDs (comma-separated)
-                </label>
-                <input
-                  id="registry-input"
-                  type="text"
-                  value={registryInput}
-                  onChange={(e) => setRegistryInput(e.target.value)}
-                  placeholder="e.g., RxCUI:153010, NCT05761015, PMID:24672232"
-                  className="w-full rounded-md border border-[#E5E7EB] bg-[#FFFFFF] px-3 py-2 font-mono-id text-xs text-[#111827] placeholder-[#9CA3AF] focus:border-[#0F766E] focus:outline-none focus:ring-1 focus:ring-[#0F766E]"
-                />
-              </div>
+              {auditMode === "session" && (
+                <div>
+                  <label
+                    htmlFor="registry-input"
+                    className="mb-1 block text-xs font-medium text-[#374151]"
+                  >
+                    Verified Reference IDs (comma-separated)
+                  </label>
+                  <input
+                    id="registry-input"
+                    type="text"
+                    value={registryInput}
+                    onChange={(e) => setRegistryInput(e.target.value)}
+                    placeholder="e.g., RxCUI:153010, NCT05761015, PMID:24672232"
+                    className="w-full rounded-md border border-[#E5E7EB] bg-[#FFFFFF] px-3 py-2 font-mono-id text-xs text-[#111827] placeholder-[#9CA3AF] focus:border-[#0F766E] focus:outline-none focus:ring-1 focus:ring-[#0F766E]"
+                  />
+                </div>
+              )}
 
               <div>
                 <label
                   htmlFor="draft-input"
                   className="mb-1 block text-xs font-medium text-[#374151]"
                 >
-                  Summary Draft to Audit
+                  {auditMode === "live"
+                    ? "Manuscript, ChatGPT/Claude Summary, or Literature Draft (extracts up to 15 PMIDs, NCT IDs & DOIs)"
+                    : "Summary Draft to Audit"}
                 </label>
                 <textarea
                   id="draft-input"
                   rows={5}
                   value={draftText}
                   onChange={(e) => setDraftText(e.target.value)}
-                  placeholder="Paste text to check for unverified citations or missing disclaimers..."
-                  className="w-full rounded-md border border-[#E5E7EB] bg-[#FFFFFF] p-3 text-sm text-[#111827] placeholder-[#9CA3AF] focus:border-[#0F766E] focus:outline-none focus:ring-1 focus:ring-[#0F766E]"
+                  placeholder="Paste AI-generated text with PMID:..., NCT..., or DOIs (10.xxxx/...) to audit live..."
+                  className="w-full rounded-md border border-[#E5E7EB] bg-[#FFFFFF] p-3 text-sm leading-relaxed text-[#111827] placeholder-[#9CA3AF] focus:border-[#0F766E] focus:outline-none focus:ring-1 focus:ring-[#0F766E]"
                 />
               </div>
 
@@ -1285,38 +1382,172 @@ export function App() {
                   disabled={verifying}
                   className="rounded-md bg-[#0F766E] px-4 py-2 text-sm font-medium text-[#FFFFFF] hover:bg-[#0D645D] disabled:opacity-60"
                 >
-                  {verifying ? "Verifying..." : "Verify Draft"}
+                  {verifying
+                    ? auditMode === "live"
+                      ? "Auditing live registries..."
+                      : "Verifying..."
+                    : auditMode === "live"
+                      ? "Audit Citations Live"
+                      : "Verify Draft"}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRegistryInput("PMID:38241775, RxCUI:1991307");
-                    setDraftText(
-                      "Semaglutide (RxCUI:1991307) was evaluated in PMID:38241775. For educational purposes only; not medical advice.",
-                    );
-                    setVerifyOut(null);
-                  }}
-                  className="rounded-md border border-[#E5E7EB] bg-[#F8F9FA] px-3 py-2 text-xs font-medium text-[#4B5563] hover:text-[#111827]"
-                >
-                  Try passing example
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRegistryInput("PMID:38241775, RxCUI:1991307");
-                    setDraftText(
-                      "Semaglutide (RxCUI:1991307) was evaluated in PMID:99999999. For educational purposes only; not medical advice.",
-                    );
-                    setVerifyOut(null);
-                  }}
-                  className="rounded-md border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs font-medium text-[#B91C1C] hover:bg-[#FEE2E2]"
-                >
-                  Test fake-ID catch
-                </button>
+                {auditMode === "live" ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraftText(
+                          "Semaglutide (PMID:38241775, 10.1056/NEJMoa2032183, NCT04375241) demonstrated weight reduction in clinical studies. For educational purposes only; not medical advice.",
+                        );
+                        setAuditOut(null);
+                      }}
+                      className="rounded-md border border-[#E5E7EB] bg-[#F8F9FA] px-3 py-2 text-xs font-medium text-[#4B5563] hover:text-[#111827]"
+                    >
+                      Load valid PMID + DOI + NCT
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraftText(
+                          "Semaglutide was confirmed in PMID:38241775 and NCT04375241, alongside fabricated citations PMID:99999999, NCT00000000, and 10.9999/fake.hallucinated.2026.",
+                        );
+                        setAuditOut(null);
+                      }}
+                      className="rounded-md border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs font-medium text-[#B91C1C] hover:bg-[#FEE2E2]"
+                    >
+                      Test hallucinated IDs catch
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRegistryInput("PMID:38241775, RxCUI:1991307");
+                        setDraftText(
+                          "Semaglutide (RxCUI:1991307) was evaluated in PMID:38241775. For educational purposes only; not medical advice.",
+                        );
+                        setVerifyOut(null);
+                      }}
+                      className="rounded-md border border-[#E5E7EB] bg-[#F8F9FA] px-3 py-2 text-xs font-medium text-[#4B5563] hover:text-[#111827]"
+                    >
+                      Try passing example
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRegistryInput("PMID:38241775, RxCUI:1991307");
+                        setDraftText(
+                          "Semaglutide (RxCUI:1991307) was evaluated in PMID:99999999. For educational purposes only; not medical advice.",
+                        );
+                        setVerifyOut(null);
+                      }}
+                      className="rounded-md border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs font-medium text-[#B91C1C] hover:bg-[#FEE2E2]"
+                    >
+                      Test fake-ID catch
+                    </button>
+                  </>
+                )}
               </div>
             </form>
 
-            {verifyOut && (
+            {auditMode === "live" && auditOut && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="mt-5 space-y-4"
+                data-testid="live-citation-audit-results"
+              >
+                <div
+                  className={`rounded-md border p-4 text-sm ${
+                    auditOut.passed
+                      ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]"
+                      : auditOut.retracted_count > 0 || auditOut.not_found_count > 0
+                        ? "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]"
+                        : "border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+                    <span>
+                      {auditOut.total_found === 0
+                        ? "No PMID, NCT, or DOI identifiers detected in text"
+                        : auditOut.passed
+                          ? `VERIFIED — ${auditOut.verified_count}/${auditOut.total_found} citations exist in official registries`
+                          : `FLAGGED — ${auditOut.not_found_count} not found · ${auditOut.retracted_count} retracted/updated · ${auditOut.verified_count} verified`}
+                    </span>
+                    <span className="text-xs font-medium">
+                      Disclaimer present: {auditOut.has_disclaimer ? "Yes" : "No"}
+                    </span>
+                  </div>
+                </div>
+
+                {auditOut.entries.length > 0 && (
+                  <div className="overflow-x-auto rounded-md border border-[#E5E7EB]">
+                    <table className="w-full border-collapse text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-[#E5E7EB] bg-[#F8F9FA] text-[#6B7280]">
+                          <th className="py-2 px-3 font-semibold uppercase">Identifier</th>
+                          <th className="py-2 px-3 font-semibold uppercase">Status</th>
+                          <th className="py-2 px-3 font-semibold uppercase">Source</th>
+                          <th className="py-2 px-3 font-semibold uppercase">Resolved Record</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E5E7EB] bg-[#FFFFFF]">
+                        {auditOut.entries.map((entry) => {
+                          const badge =
+                            entry.status === "VERIFIED"
+                              ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]"
+                              : entry.status === "ERROR"
+                                ? "border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]"
+                                : "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]";
+                          const sourceLabel =
+                            entry.kind === "PMID"
+                              ? "PubMed"
+                              : entry.kind === "NCT"
+                                ? "ClinicalTrials.gov"
+                                : "Crossref";
+                          return (
+                            <tr key={`${entry.kind}-${entry.id}`} className="align-top">
+                              <td className="py-2.5 px-3 font-mono-id font-semibold text-[#111827] whitespace-nowrap">
+                                {entry.url ? (
+                                  <a
+                                    href={entry.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-[#0F766E] hover:underline"
+                                  >
+                                    {entry.id}
+                                  </a>
+                                ) : (
+                                  entry.id
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3 whitespace-nowrap">
+                                <span
+                                  className={`inline-block rounded border px-1.5 py-0.5 font-semibold ${badge}`}
+                                >
+                                  {entry.status}
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-3 text-[#4B5563] whitespace-nowrap">
+                                {sourceLabel}
+                              </td>
+                              <td className="py-2.5 px-3 text-[#1F2937]">
+                                {entry.title && <div className="font-medium">{entry.title}</div>}
+                                {entry.detail && (
+                                  <div className="mt-0.5 text-[11px] text-[#6B7280]">{entry.detail}</div>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {auditMode === "session" && verifyOut && (
               <div
                 role="status"
                 aria-live="polite"

@@ -330,6 +330,7 @@ def _run_lite_brief(monkeypatch, capsys, lite, *argv: str) -> dict:
         pass
 
     monkeypatch.setattr(lite, "LiteCache", _NoCache)
+    monkeypatch.setattr(lite, "_http_get_text", lambda *a, **k: None)
     monkeypatch.setattr(sys, "argv", ["medisense_lite.py", "brief", *argv])
     assert lite.main() == 0
     return json.loads(capsys.readouterr().out)
@@ -534,14 +535,63 @@ def test_lite_research_features_parity(monkeypatch) -> None:
             if p.get("search") and not p.get("count"):
                 return {"meta": {"results": {"total": 200000}}, "results": [{}]}
             return {"results": [{"term": "NAUSEA", "count": 4200}]}
+        if url.endswith("/drug/enforcement.json"):
+            return {
+                "results": [
+                    {
+                        "recall_number": "D-0100-2026",
+                        "classification": "Class II",
+                        "status": "Ongoing",
+                        "recall_initiation_date": "20260115",
+                        "reason_for_recall": "Subpotent extended-release tablet batch.",
+                    }
+                ]
+            }
+        if url.endswith("/esearch.fcgi"):
+            return {"esearchresult": {"idlist": ["38001122"]}}
+        if url.endswith("/esummary.fcgi"):
+            return {
+                "result": {
+                    "38001122": {
+                        "title": "Sample Study.",
+                        "source": "NEJM",
+                        "pubdate": "2026",
+                        "pubtype": ["Randomized Controlled Trial"],
+                    }
+                }
+            }
+        return None
+
+    def fake_text(url, params=None, cache=None):
+        if url.endswith("/efetch.fcgi"):
+            return (
+                "<PubmedArticleSet><PubmedArticle><MedlineCitation><PMID>38001122</PMID>"
+                "<Article><Abstract><AbstractText Label='METHODS'>Randomized trial.</AbstractText>"
+                "</Abstract></Article></MedlineCitation></PubmedArticle></PubmedArticleSet>"
+            )
         return None
 
     monkeypatch.setattr(
         lite, "_normalize_drug", lambda med, cache: {"ingredient": "ibuprofen", "rxcui": "5640"}
     )
     monkeypatch.setattr(lite, "_http_get_json", fake_get)
+    monkeypatch.setattr(lite, "_http_get_text", fake_text)
     report = lite._drug_safety("ibuprofen", ["heartburn"], None)
     assert "Nonsteroidal Anti-inflammatory Drug [EPC]" in report["drug_classes"]
     assert report["pgx_guidance"][0]["gene"] == "CYP2C9"
     assert report["faers_top_reactions"][0]["prr"] is not None
+    assert report["recalls"][0]["classification"] == "Class II"
+    assert report["recalls"][0]["status"] == "Ongoing"
+    organ = lite._extract_organ_impairment(
+        {
+            "use_in_specific_populations": [
+                "Use with caution in moderate renal impairment (eGFR 30-59 mL/min). "
+                "Reduce starting dose by 50% in moderate hepatic impairment."
+            ]
+        }
+    )
+    assert any("renal" in s.lower() for s in organ["renal"])
+    assert any("hepatic" in s.lower() for s in organ["hepatic"])
+    articles = lite._pubmed("ibuprofen", 1, None, include_abstracts=True)
+    assert articles[0]["abstract"] == "METHODS: Randomized trial."
 

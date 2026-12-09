@@ -54,6 +54,19 @@ export interface SpecialPopulations {
   geriatric: string[];
 }
 
+export interface FDARecallNotice {
+  recall_number?: string | null;
+  classification?: string | null;
+  status?: string | null;
+  recall_initiation_date?: string | null;
+  reason_for_recall?: string | null;
+}
+
+export interface OrganImpairmentGuidance {
+  renal: string[];
+  hepatic: string[];
+}
+
 export interface CoMedicationMention {
   label_drug: string;
   mentioned_drug: string;
@@ -84,6 +97,8 @@ export interface FDADrugSafetyReport {
   co_medication_mentions?: CoMedicationMention[];
   drug_classes?: string[];
   pgx_guidance?: PharmacogenomicGuidance[];
+  recalls?: FDARecallNotice[];
+  organ_impairment?: OrganImpairmentGuidance;
 }
 
 export interface ClinicalTrialSummary {
@@ -138,6 +153,25 @@ export interface CitationCheckResult {
   unverified_ids: string[];
   has_disclaimer: boolean;
   issues: string[];
+}
+
+export interface CitationAuditEntry {
+  id: string;
+  kind: "PMID" | "NCT" | "DOI";
+  status: "VERIFIED" | "RETRACTED" | "NOT_FOUND" | "ERROR";
+  title?: string | null;
+  detail?: string | null;
+  url?: string | null;
+}
+
+export interface CitationAuditResult {
+  total_found: number;
+  verified_count: number;
+  retracted_count: number;
+  not_found_count: number;
+  has_disclaimer: boolean;
+  passed: boolean;
+  entries: CitationAuditEntry[];
 }
 
 export interface EvidenceBrief {

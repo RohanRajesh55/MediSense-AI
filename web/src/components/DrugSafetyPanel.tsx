@@ -399,6 +399,221 @@ export function CoMedicationNotice({ report }: { report: FDADrugSafetyReport }) 
   );
 }
 
+export function ComparisonMatrix({ reports }: { reports: FDADrugSafetyReport[] }) {
+  if (reports.length < 2) return null;
+
+  return (
+    <section
+      className="rounded-lg border border-[#E5E7EB] bg-[#F8F9FA] p-4 sm:p-5"
+      data-testid="drug-comparison-matrix"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-xs font-bold uppercase tracking-wider text-[#1F2937]">
+          Side-by-Side Medication Safety Comparison ({reports.length} medicines)
+        </h3>
+        <span className="text-[11px] text-[#6B7280]">
+          Official FDA labels, openFDA FAERS, and CPIC pharmacogenomics
+        </span>
+      </div>
+      <div className="mt-3 overflow-x-auto">
+        <table className="w-full min-w-[540px] border-collapse text-left text-xs">
+          <thead>
+            <tr className="border-b border-[#E5E7EB] text-[#6B7280]">
+              <th className="py-2 pr-3 font-semibold uppercase tracking-wide">Safety Dimension</th>
+              {reports.map((r, i) => (
+                <th key={`hdr-${r.query}-${i}`} className="py-2 px-3 font-semibold text-[#111827]">
+                  <div>{r.query}</div>
+                  {r.normalized.ingredient_name &&
+                    r.normalized.ingredient_name.toLowerCase() !== r.query.toLowerCase() && (
+                      <div className="font-normal text-[11px] text-[#6B7280]">
+                        {r.normalized.ingredient_name}
+                      </div>
+                    )}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#E5E7EB] text-[#374151]">
+            <tr>
+              <td className="py-2.5 pr-3 font-medium text-[#111827]">FDA Boxed Warning</td>
+              {reports.map((r, i) => (
+                <td key={`bw-${i}`} className="py-2.5 px-3">
+                  {r.boxed_warning ? (
+                    <span className="rounded border border-[#FECACA] bg-[#FEF2F2] px-1.5 py-0.5 font-semibold text-[#B91C1C]">
+                      Present
+                    </span>
+                  ) : (
+                    <span className="text-[#6B7280]">None</span>
+                  )}
+                </td>
+              ))}
+            </tr>
+            <tr>
+              <td className="py-2.5 pr-3 font-medium text-[#111827]">FDA Recalls (Class I/II)</td>
+              {reports.map((r, i) => {
+                const recalls = r.recalls ?? [];
+                const ongoing = recalls.filter((x) => (x.status ?? "").toLowerCase() === "ongoing").length;
+                return (
+                  <td key={`rec-${i}`} className="py-2.5 px-3">
+                    {ongoing > 0 ? (
+                      <span className="rounded border border-[#FECACA] bg-[#FEF2F2] px-1.5 py-0.5 font-semibold text-[#B91C1C]">
+                        {ongoing} Ongoing ({recalls.length} total)
+                      </span>
+                    ) : recalls.length > 0 ? (
+                      <span className="text-[#92400E]">{recalls.length} Historical</span>
+                    ) : (
+                      <span className="text-[#6B7280]">None reported</span>
+                    )}
+                  </td>
+                );
+              })}
+            </tr>
+            <tr>
+              <td className="py-2.5 pr-3 font-medium text-[#111827]">Pharmacologic Class</td>
+              {reports.map((r, i) => (
+                <td key={`cls-${i}`} className="py-2.5 px-3">
+                  {(r.drug_classes ?? []).length > 0
+                    ? (r.drug_classes ?? []).slice(0, 3).join(", ")
+                    : "—"}
+                </td>
+              ))}
+            </tr>
+            <tr>
+              <td className="py-2.5 pr-3 font-medium text-[#111827]">CPIC Pharmacogenomics</td>
+              {reports.map((r, i) => (
+                <td key={`pgx-${i}`} className="py-2.5 px-3">
+                  {(r.pgx_guidance ?? []).length > 0
+                    ? (r.pgx_guidance ?? [])
+                        .map((g) => `${g.gene} (Level ${g.cpic_level})`)
+                        .join(", ")
+                    : "—"}
+                </td>
+              ))}
+            </tr>
+            <tr>
+              <td className="py-2.5 pr-3 font-medium text-[#111827]">Renal / Hepatic Notes</td>
+              {reports.map((r, i) => {
+                const renal = r.organ_impairment?.renal?.length ?? 0;
+                const hepatic = r.organ_impairment?.hepatic?.length ?? 0;
+                return (
+                  <td key={`org-${i}`} className="py-2.5 px-3">
+                    {renal + hepatic > 0 ? (
+                      <span>
+                        {[renal > 0 ? `${renal} renal` : "", hepatic > 0 ? `${hepatic} hepatic` : ""]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    ) : (
+                      <span className="text-[#6B7280]">Not extracted</span>
+                    )}
+                  </td>
+                );
+              })}
+            </tr>
+            <tr>
+              <td className="py-2.5 pr-3 font-medium text-[#111827]">Co-Med Label Mentions</td>
+              {reports.map((r, i) => (
+                <td key={`cm-${i}`} className="py-2.5 px-3">
+                  {(r.co_medication_mentions ?? []).length > 0 ? (
+                    <span className="font-medium text-[#92400E]">
+                      {(r.co_medication_mentions ?? [])
+                        .map((m) => m.matched_term)
+                        .join(", ")}
+                    </span>
+                  ) : (
+                    <span className="text-[#6B7280]">None detected</span>
+                  )}
+                </td>
+              ))}
+            </tr>
+            <tr>
+              <td className="py-2.5 pr-3 font-medium text-[#111827]">Top FAERS Reactions</td>
+              {reports.map((r, i) => (
+                <td key={`fa-${i}`} className="py-2.5 px-3">
+                  {r.faers_top_reactions.length > 0
+                    ? r.faers_top_reactions
+                        .slice(0, 3)
+                        .map((s) => `${s.term} (${s.report_count.toLocaleString()})`)
+                        .join(", ")
+                    : "—"}
+                </td>
+              ))}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function RecallNoticesCard({ report }: { report: FDADrugSafetyReport }) {
+  const recalls = report.recalls ?? [];
+  if (recalls.length === 0) return null;
+
+  const hasOngoing = recalls.some((r) => (r.status ?? "").toLowerCase() === "ongoing");
+  return (
+    <div
+      className={`mt-4 rounded-md border p-4 ${
+        hasOngoing
+          ? "border-[#FECACA] bg-[#FEF2F2] text-[#7F1D1D]"
+          : "border-[#FDE68A] bg-[#FFFBEB] text-[#78350F]"
+      }`}
+      data-testid="fda-recalls-notice"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-bold uppercase tracking-wider">
+          FDA Enforcement &amp; Recall Notices ({recalls.length})
+        </span>
+        <span className="text-[11px] font-medium">
+          Verify specific lot numbers with your pharmacy before altering doses
+        </span>
+      </div>
+      <ul className="mt-2.5 space-y-2.5 text-sm">
+        {recalls.map((rec, i) => (
+          <li
+            key={`${rec.recall_number ?? rec.classification}-${i}`}
+            className="rounded border border-black/10 bg-white/80 p-3 text-[#1F2937]"
+          >
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span
+                className={`rounded px-1.5 py-0.5 font-semibold ${
+                  rec.classification === "Class I"
+                    ? "bg-[#FEE2E2] text-[#B91C1C]"
+                    : "bg-[#FEF3C7] text-[#92400E]"
+                }`}
+              >
+                {rec.classification}
+              </span>
+              {rec.status && (
+                <span
+                  className={`rounded px-1.5 py-0.5 font-medium ${
+                    rec.status.toLowerCase() === "ongoing"
+                      ? "bg-[#FEF2F2] text-[#B91C1C] ring-1 ring-[#FECACA]"
+                      : "bg-[#F3F4F6] text-[#4B5563]"
+                  }`}
+                >
+                  {rec.status}
+                </span>
+              )}
+              {rec.recall_initiation_date && (
+                <span className="text-[#6B7280]">Initiated: {rec.recall_initiation_date}</span>
+              )}
+              {rec.recall_number && (
+                <span className="font-mono-id text-[#4B5563]">· {rec.recall_number}</span>
+              )}
+            </div>
+            {rec.reason_for_recall && (
+              <p className="mt-1 text-[13.5px] leading-[1.6] text-[#111827]">
+                <ExpandableText text={rec.reason_for_recall} previewChars={180} />
+              </p>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function DrugSafetyPanel({ reports }: DrugSafetyPanelProps) {
   if (reports.length === 0) {
     return (
@@ -415,6 +630,7 @@ export function DrugSafetyPanel({ reports }: DrugSafetyPanelProps) {
 
   return (
     <div className="space-y-8">
+      <ComparisonMatrix reports={reports} />
       {reports.length > 1 && !anyCoMedMention && (
         <p className="rounded-md border border-[#E5E7EB] bg-[#F8F9FA] px-3.5 py-2.5 text-xs text-[#4B5563]">
           None of the entered medicines were named in each other&apos;s FDA Drug Interactions or
@@ -430,11 +646,14 @@ export function DrugSafetyPanel({ reports }: DrugSafetyPanelProps) {
           pediatric: [],
           geriatric: [],
         };
+        const oi = report.organ_impairment ?? { renal: [], hepatic: [] };
         const hasSpecialPopulations =
           sp.pregnancy.length > 0 ||
           sp.lactation.length > 0 ||
           sp.pediatric.length > 0 ||
-          sp.geriatric.length > 0;
+          sp.geriatric.length > 0 ||
+          oi.renal.length > 0 ||
+          oi.hepatic.length > 0;
 
         return (
           <article
@@ -510,6 +729,8 @@ export function DrugSafetyPanel({ reports }: DrugSafetyPanelProps) {
             )}
 
             <CoMedicationNotice report={report} />
+
+            <RecallNoticesCard report={report} />
 
             {/* FDA Boxed Warning Callout */}
             <BoxedWarningCallout
@@ -615,6 +836,8 @@ export function DrugSafetyPanel({ reports }: DrugSafetyPanelProps) {
                   <PopulationCard label="Lactation" items={sp.lactation} fullText={full.lactation} />
                   <PopulationCard label="Pediatric Use" items={sp.pediatric} fullText={full.pediatric} />
                   <PopulationCard label="Geriatric Use" items={sp.geriatric} fullText={full.geriatric} />
+                  <PopulationCard label="Renal Impairment" items={oi.renal} />
+                  <PopulationCard label="Hepatic Impairment" items={oi.hepatic} />
                 </div>
               ) : (
                 <p className="rounded-md border border-[#E5E7EB] bg-[#F8F9FA] px-3.5 py-2.5 text-xs text-[#4B5563]">

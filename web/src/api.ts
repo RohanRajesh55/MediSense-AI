@@ -1,4 +1,10 @@
-import type { CitationCheckResult, EvalSummary, EvidenceBrief, HealthInfo } from "./types";
+import type {
+  CitationAuditResult,
+  CitationCheckResult,
+  EvalSummary,
+  EvidenceBrief,
+  HealthInfo,
+} from "./types";
 
 const BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, "") ?? "";
 
@@ -74,6 +80,17 @@ export function verifyDraftCitations(
   signal?: AbortSignal,
 ): Promise<CitationCheckResult> {
   return requestJson<CitationCheckResult>("/api/v1/verify-citations", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    signal,
+  });
+}
+
+export function auditLiveCitations(
+  payload: { text: string },
+  signal?: AbortSignal,
+): Promise<CitationAuditResult> {
+  return requestJson<CitationAuditResult>("/api/v1/audit-citations", {
     method: "POST",
     body: JSON.stringify(payload),
     signal,

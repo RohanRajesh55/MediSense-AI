@@ -91,6 +91,12 @@ def create_mcp_server(service: MediSenseService | None = None) -> _MCPServer:
             text, verified_registry, require_disclaimer=require_disclaimer
         ).model_dump()
 
+    @mcp.tool(name="audit_external_citations")
+    async def audit_external_citations_tool(text: str) -> dict[str, Any]:
+        """Verify arbitrary PMIDs, NCT IDs, and DOIs live against PubMed, CT.gov & Crossref."""
+        audit, traces = await svc.audit_citations(text)
+        return {**audit.model_dump(), "tool_trace": [t.model_dump() for t in traces]}
+
     @mcp.tool(name="build_evidence_brief")
     async def build_evidence_brief_tool(
         symptoms: list[str] | None = None,

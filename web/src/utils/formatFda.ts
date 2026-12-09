@@ -86,3 +86,19 @@ export function extractFdaBullets(raw: string | null | undefined, maxBullets = 3
     return clipped.endsWith(".") || clipped.endsWith("...") ? clipped : `${clipped}.`;
   });
 }
+
+/** Split ClinicalTrials.gov eligibility prose into Inclusion vs. Exclusion blocks when labeled. */
+export function splitEligibilityCriteria(raw: string | null | undefined): {
+  inclusion: string | null;
+  exclusion: string | null;
+} {
+  if (!raw || !raw.trim()) return { inclusion: null, exclusion: null };
+  const match = raw.match(/\bExclusion\s+Criteria\s*:?\s*/i);
+  if (!match || match.index === undefined) {
+    const clean = raw.replace(/^\s*Inclusion\s+Criteria\s*:?\s*/i, "").trim();
+    return { inclusion: clean || null, exclusion: null };
+  }
+  const incRaw = raw.slice(0, match.index).replace(/^\s*Inclusion\s+Criteria\s*:?\s*/i, "").trim();
+  const excRaw = raw.slice(match.index + match[0].length).trim();
+  return { inclusion: incRaw || null, exclusion: excRaw || null };
+}

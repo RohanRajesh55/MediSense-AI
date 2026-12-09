@@ -8,6 +8,13 @@ _PMID_PATTERNS = (
     re.compile(r"\bPMID[:\s#-]*(\d{5,9})\b", re.IGNORECASE),
     re.compile(r"pubmed\.ncbi\.nlm\.nih\.gov/(\d{5,9})", re.IGNORECASE),
 )
+_DOI_PATTERNS = (
+    re.compile(
+        r"\b(?:https?://(?:dx\.)?doi\.org/|DOI[:\s#-]*)(10\.\d{4,9}/[^\s,;\]\)\"'<>]+)",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\b(10\.\d{4,9}/[^\s,;\]\)\"'<>]+)"),
+)
 _NCT_PATTERN = re.compile(r"\b(NCT\d{8})\b", re.IGNORECASE)
 _RXCUI_PATTERN = re.compile(r"\bRxCUI[:\s#-]*(\d{2,9})\b", re.IGNORECASE)
 
@@ -41,6 +48,31 @@ def extract_citations(text: str) -> list[str]:
     for match in _RXCUI_PATTERN.finditer(text):
         _add(f"RxCUI:{match.group(1)}")
 
+    return found
+
+
+def extract_auditable_citations(text: str, max_items: int = 15) -> list[tuple[str, str]]:
+    """Extract deduplicated ``(kind, raw_id)`` tuples for live PubMed/CTgov/Crossref auditing."""
+    found: list[tuple[str, str]] = []
+    seen: set[str] = set()
+
+    def _add(kind: str, val: str) -> None:
+        key = f"{kind}:{val.upper()}" if kind == "NCT" else f"{kind}:{val}"
+        if key in seen or len(found) >= max_items:
+            return
+        seen.add(key)
+        found.append((kind, val))
+
+    for pattern in _PMID_PATTERNS:
+        for match in pattern.finditer(text):
+            _add("PMID", match.group(1))
+    for match in _NCT_PATTERN.finditer(text):
+        _add("NCT", match.group(1).upper())
+    for pattern in _DOI_PATTERNS:
+        for match in pattern.finditer(text):
+            raw = match.group(1).rstrip(".,;:)")
+            if raw:
+                _add("DOI", raw)
     return found
 
 

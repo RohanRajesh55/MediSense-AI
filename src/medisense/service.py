@@ -3,6 +3,7 @@
 import asyncio
 
 from medisense.connectors.base import CachedAPIClient
+from medisense.connectors.citation_audit import CitationAuditor
 from medisense.connectors.clinical_trials import ClinicalTrialsConnector
 from medisense.connectors.openfda import OpenFDAConnector
 from medisense.connectors.pharmacogenomics import CPICConnector, RxClassConnector
@@ -12,6 +13,7 @@ from medisense.connectors.text_utils import interleave_unique, split_ingredients
 from medisense.safety.co_medications import find_co_medication_mentions
 from medisense.safety.red_flags import screen_red_flags
 from medisense.schemas import (
+    CitationAuditResult,
     ClinicalTrialSummary,
     EvidenceBrief,
     FDADrugSafetyReport,
@@ -72,6 +74,11 @@ def _build_clinician_questions(
                 f"CPIC pharmacogenomic guidelines cover {drug_label} ({genes}). Would any "
                 f"prior genetic testing or dosing guidance apply to me?"
             )
+        if any((r.status or "").lower() == "ongoing" for r in report.recalls):
+            questions.append(
+                f"OpenFDA lists an ongoing Class I/II recall notice associated with {drug_label}. "
+                f"Should I verify my lot number with my pharmacist?"
+            )
         if report.symptom_label_matches:
             matched = ", ".join(report.symptom_label_matches[:3])
             questions.append(
@@ -106,9 +113,16 @@ class MediSenseService:
         self.cpic = CPICConnector(self.client)
         self.trials = ClinicalTrialsConnector(self.client)
         self.pubmed = PubMedConnector(self.client)
+        self.auditor = CitationAuditor(self.client)
 
     async def close(self) -> None:
         await self.client.close()
+
+    async def audit_citations(
+        self, text: str
+    ) -> tuple[CitationAuditResult, list[ToolTraceEntry]]:
+        """Audit PMIDs, NCT IDs, and DOIs in *text* against live registries."""
+        return await self.auditor.audit_text(text)
 
     async def lookup_single_drug_safety(
         self,
@@ -290,14 +304,16 @@ class MediSenseService:
                 all_traces: list[ToolTraceEntry] = []
                 # Sequential so NCBI pacing applies between queries.
                 for query, _ in pubmed_queries:
-                    found, q_traces = await self.pubmed.search_articles(query, limit=max_pubmed)
+                    found, q_traces = await self.pubmed.search_articles(
+                        query, limit=max_pubmed, include_abstracts=True
+                    )
                     groups.append(found)
                     all_traces.extend(q_traces)
                 if not any(groups):
                     fallback = f'"{pubmed_queries[0][1]}"'
                     if fallback not in {q for q, _ in pubmed_queries}:
                         fb, fb_traces = await self.pubmed.search_articles(
-                            fallback, limit=max_pubmed
+                            fallback, limit=max_pubmed, include_abstracts=True
                         )
                         groups.append(fb)
                         all_traces.extend(fb_traces)

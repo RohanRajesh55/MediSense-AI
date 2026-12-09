@@ -1,5 +1,6 @@
 import evalScorecard from "../../evals/results.json";
 import {
+  auditCitationsLive,
   findCoMedicationMentions,
   interleaveUnique,
   lookupDrugSafety,
@@ -141,6 +142,11 @@ function buildQuestions(
         `CPIC pharmacogenomic guidelines cover ${label} (${genes}). Would any prior genetic testing or dosing guidance apply to me?`,
       );
     }
+    if ((r.recalls ?? []).some((rec) => (rec.status ?? "").toLowerCase() === "ongoing")) {
+      questions.push(
+        `OpenFDA lists an ongoing Class I/II recall notice associated with ${label}. Should I verify my lot number with my pharmacist?`,
+      );
+    }
     if (r.symptom_label_matches.length > 0) {
       questions.push(
         `Could my reported symptom(s) (${r.symptom_label_matches.slice(0, 3).join(", ")}) be an adverse effect related to ${label}, and should I continue it until evaluated?`,
@@ -250,6 +256,29 @@ export default {
           200,
           requestId,
         );
+      }
+
+      if (request.method === "POST" && pathname === "/api/v1/audit-citations") {
+        const body = await readJsonObject(request);
+        let text = "";
+        try {
+          if (typeof body.text !== "string" || body.text.trim().length === 0 || body.text.length > 25000) {
+            throw new Error("text must be a non-empty string <= 25000 characters.");
+          }
+          text = body.text;
+        } catch (err) {
+          return errorJson(
+            "VALIDATION_ERROR",
+            err instanceof Error ? err.message : "Invalid input",
+            422,
+            requestId,
+          );
+        }
+        const audited = await auditCitationsLive(env.DB, text, {
+          apiKey: env.PUBMED_API_KEY,
+          email: env.PUBMED_EMAIL,
+        });
+        return json({ ...audited.result, tool_trace: audited.traces }, 200, requestId);
       }
 
       if (request.method === "POST" && pathname === "/api/v1/evidence-brief") {
@@ -377,7 +406,11 @@ export default {
         }
         const pubmedPrimary = pubmedQueries[0]?.query ?? "";
 
-        const pubmedOpts = { apiKey: env.PUBMED_API_KEY, email: env.PUBMED_EMAIL };
+        const pubmedOpts = {
+          apiKey: env.PUBMED_API_KEY,
+          email: env.PUBMED_EMAIL,
+          includeAbstracts: true,
+        };
         const [trialsSettled, pubmedSettled] = await Promise.allSettled([
           (async () => {
             const interventions: Array<string | null> = queryMeds.length > 0 ? queryMeds : [null];

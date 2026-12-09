@@ -21,6 +21,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
@@ -655,33 +656,37 @@ def _retry_delay(exc: urllib.error.HTTPError | None, attempt: int) -> float:
         return 0.25 * (attempt + 1)
 
 
-def _http_get_json(
+def _http_get_raw(
     url: str,
     params: dict[str, Any] | None = None,
     cache: LiteCache | None = None,
+    *,
+    accept: str = "application/json",
+    parse_json: bool = True,
 ) -> Any | None:
     clean = {k: v for k, v in (params or {}).items() if v is not None and v != ""}
     public = {k: v for k, v in clean.items() if k not in _SECRET_PARAMS}
     full = f"{url}?{urllib.parse.urlencode(clean)}" if clean else url
     cache_url = f"{url}?{urllib.parse.urlencode(public)}" if public else url
-    if cache is not None:
+    if cache is not None and hasattr(cache, "get"):
         hit = cache.get(cache_url)
         if hit is not None:
             return None if hit == {"__empty__": True} else hit
 
-    headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+    headers = {"User-Agent": USER_AGENT, "Accept": accept}
     for attempt in range(MAX_RETRIES + 1):
         req = urllib.request.Request(full, headers=headers)
         try:
             _pace(url)
             with urllib.request.urlopen(req, timeout=12) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-                if cache is not None:
+                raw = resp.read().decode("utf-8", errors="replace")
+                data = json.loads(raw) if parse_json else raw
+                if cache is not None and hasattr(cache, "set"):
                     cache.set(cache_url, data)
                 return data
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
-                if cache is not None:
+                if cache is not None and hasattr(cache, "set"):
                     cache.set(cache_url, {"__empty__": True}, ttl=3600)
                 return None
             if exc.code in (429, 500, 502, 503, 504) and attempt < MAX_RETRIES:
@@ -694,6 +699,29 @@ def _http_get_json(
                 continue
             return None
     return None
+
+
+def _http_get_json(
+    url: str,
+    params: dict[str, Any] | None = None,
+    cache: LiteCache | None = None,
+) -> Any | None:
+    return _http_get_raw(url, params, cache, accept="application/json", parse_json=True)
+
+
+def _http_get_text(
+    url: str,
+    params: dict[str, Any] | None = None,
+    cache: LiteCache | None = None,
+) -> str | None:
+    res = _http_get_raw(
+        url,
+        params,
+        cache,
+        accept="application/xml,text/plain,*/*",
+        parse_json=False,
+    )
+    return res if isinstance(res, str) else None
 
 
 def _ncbi_identity() -> dict[str, str]:
@@ -1047,6 +1075,69 @@ def _special_populations(rec: dict[str, Any]) -> dict[str, list[str]]:
     }
 
 
+_RENAL_CUE = re.compile(r"\b(?:renal|kidney|creatinine|egfr|crcl|dialysis)\b", re.IGNORECASE)
+_HEPATIC_CUE = re.compile(r"\b(?:hepatic|liver|transaminase|cirrhosis|child-pugh)\b", re.IGNORECASE)
+
+
+def _extract_organ_impairment(rec: dict[str, Any]) -> dict[str, list[str]]:
+    pool_parts = [
+        _clean_label_text(rec.get("use_in_specific_populations"), 8000),
+        _clean_label_text(rec.get("dosage_and_administration"), 8000),
+        _clean_label_text(rec.get("warnings_and_cautions") or rec.get("warnings"), 6000),
+    ]
+    text = " ".join(p for p in pool_parts if p)
+    if not text:
+        return {"renal": [], "hepatic": []}
+    sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9])", text)
+    renal: list[str] = []
+    hepatic: list[str] = []
+    seen_r: set[str] = set()
+    seen_h: set[str] = set()
+    for s in sentences:
+        clean = " ".join(s.split()).strip()
+        if len(clean) < 18:
+            continue
+        if _RENAL_CUE.search(clean) and clean not in seen_r and len(renal) < 3:
+            seen_r.add(clean)
+            renal.append(clean[:320])
+        if _HEPATIC_CUE.search(clean) and clean not in seen_h and len(hepatic) < 3:
+            seen_h.add(clean)
+            hepatic.append(clean[:320])
+    return {"renal": renal, "hepatic": hepatic}
+
+
+def _fetch_recalls(ingredients: list[str], cache: LiteCache) -> list[dict[str, Any]]:
+    terms = [t for t in ingredients if t]
+    if not terms:
+        return []
+    q = " AND ".join(f'openfda.generic_name:"{t}"' for t in terms)
+    data = _http_get_json(
+        "https://api.fda.gov/drug/enforcement.json",
+        {"search": f'({q}) AND classification:("Class I" "Class II")', "limit": 3},
+        cache,
+    )
+    out: list[dict[str, Any]] = []
+    for row in (data or {}).get("results") or []:
+        cls = row.get("classification")
+        reason = _clean_label_text([str(row.get("reason_for_recall") or "")], 280)
+        if not cls or not reason:
+            continue
+        out.append(
+            {
+                "recall_number": row.get("recall_number"),
+                "classification": str(cls),
+                "status": row.get("status"),
+                "recall_initiation_date": row.get("recall_initiation_date"),
+                "reason_for_recall": reason,
+                "recalling_firm": row.get("recalling_firm"),
+                "product_description": _clean_label_text(
+                    [str(row.get("product_description") or "")], 180
+                ),
+            }
+        )
+    return out
+
+
 def _normalize_symptom_text(value: str) -> str:
     return re.sub(r"[\s_]+", " ", value).strip().lower()
 
@@ -1369,12 +1460,15 @@ def _drug_safety(med: str, symptoms: list[str], cache: LiteCache) -> dict[str, A
         ],
         faers,
     )
+    recalls = _fetch_recalls(ingredients or [med], cache)
     return {
         "normalized": norm,
         "boxed_warning": boxed,
         "warnings_excerpt": warnings,
         "full_label_sections": full_sections,
         "special_populations": _special_populations(label),
+        "organ_impairment": _extract_organ_impairment(label),
+        "recalls": recalls,
         "drug_classes": drug_classes,
         "pgx_guidance": pgx_guidance,
         "faers_top_reactions": faers,
@@ -1427,7 +1521,42 @@ def _trials(
     return out
 
 
-def _pubmed(query: str, limit: int, cache: LiteCache) -> list[dict[str, Any]]:
+def parse_pubmed_efetch_xml(xml_text: str | None, max_chars: int = 1800) -> dict[str, str]:
+    if not xml_text or not xml_text.lstrip().startswith("<"):
+        return {}
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError:
+        return {}
+    abstracts: dict[str, str] = {}
+    for article in root.findall(".//PubmedArticle"):
+        pmid_el = article.find(".//MedlineCitation/PMID")
+        pmid = (pmid_el.text or "").strip() if pmid_el is not None else ""
+        if not pmid:
+            continue
+        sections: list[str] = []
+        for ab in article.findall(".//Abstract/AbstractText"):
+            body = " ".join("".join(ab.itertext()).split()).strip()
+            if not body:
+                continue
+            label = (ab.attrib.get("Label") or "").strip()
+            sections.append(f"{label}: {body}" if label else body)
+        if sections:
+            combined = "\n".join(sections)
+            abstracts[pmid] = (
+                _truncate_word_boundary(combined, max_chars)
+                if len(combined) > max_chars
+                else combined
+            )
+    return abstracts
+
+
+def _pubmed(
+    query: str,
+    limit: int,
+    cache: LiteCache,
+    include_abstracts: bool = False,
+) -> list[dict[str, Any]]:
     es = _http_get_json(
         "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi",
         {
@@ -1453,6 +1582,19 @@ def _pubmed(query: str, limit: int, cache: LiteCache) -> list[dict[str, Any]]:
         },
         cache,
     )
+    abstracts: dict[str, str] = {}
+    if include_abstracts:
+        xml_text = _http_get_text(
+            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi",
+            {
+                "db": "pubmed",
+                "id": ",".join(ids),
+                "retmode": "xml",
+                **_ncbi_identity(),
+            },
+            cache,
+        )
+        abstracts = parse_pubmed_efetch_xml(xml_text)
     res = (sm or {}).get("result") or {}
     out: list[dict[str, Any]] = []
     for pmid in ids:
@@ -1464,6 +1606,7 @@ def _pubmed(query: str, limit: int, cache: LiteCache) -> list[dict[str, Any]]:
                 {
                     "pmid": pmid,
                     "title": str(item.get("title") or "").rstrip("."),
+                    "abstract": abstracts.get(pmid),
                     "journal": item.get("source"),
                     "pub_date": item.get("pubdate"),
                     "pub_types": pub_types,
@@ -1549,11 +1692,13 @@ def main() -> int:
                 q = " AND ".join(f'"{t}"' for t in terms[:2])
                 if q not in {pq for pq, _ in pubmed_queries}:
                     pubmed_queries.append((q, terms[0]))
-        article_groups = [_pubmed(q, args.limit, cache) for q, _ in pubmed_queries]
+        article_groups = [
+            _pubmed(q, args.limit, cache, include_abstracts=True) for q, _ in pubmed_queries
+        ]
         if pubmed_queries and not any(article_groups):
             fallback = f'"{pubmed_queries[0][1]}"'
             if fallback not in {pq for pq, _ in pubmed_queries}:
-                article_groups.append(_pubmed(fallback, args.limit, cache))
+                article_groups.append(_pubmed(fallback, args.limit, cache, include_abstracts=True))
         articles = _interleave_unique(article_groups, "pmid", args.limit)
 
         reg: list[str] = []
