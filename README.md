@@ -8,6 +8,7 @@
 [![Agensi Skill](https://img.shields.io/badge/Agensi_Skill-MediSense_Evidence_Brief-1f6feb?style=flat-square)](https://www.agensi.io/skills/medisense-evidence-brief)
 [![PyPI](https://img.shields.io/pypi/v/medisense-ai?style=flat-square&color=0F766E)](https://pypi.org/project/medisense-ai/)
 [![Glama MCP](https://glama.ai/mcp/servers/RohanRajesh55/MediSense-AI/badges/score.svg)](https://glama.ai/mcp/servers/RohanRajesh55/MediSense-AI)
+[![MCPRush](https://img.shields.io/badge/MCPRush-MCP_Directory-0F766E?style=flat-square)](https://mcprush.com/to/medisense-clinical-medication-evidence-mcp?ref=badge)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0F766E?style=flat-square)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/RohanRajesh55/MediSense-AI?style=flat-square&color=0F766E)](https://github.com/RohanRajesh55/MediSense-AI/releases/tag/v2.1.0)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24993317.svg)](https://doi.org/10.5281/zenodo.24993317)
@@ -19,6 +20,7 @@
 - **Official MCP Registry:** `io.github.RohanRajesh55/medisense-ai` ([server.json](server.json))
 - **Agensi Skill Marketplace:** [MediSense Evidence Brief on Agensi](https://www.agensi.io/skills/medisense-evidence-brief)
 - **Glama MCP Listing:** [https://glama.ai/mcp/servers/RohanRajesh55/MediSense-AI](https://glama.ai/mcp/servers/RohanRajesh55/MediSense-AI)
+- **MCPRush MCP Listing:** [https://mcprush.com/rohanrajesh55/medisense-clinical-medication-evidence-mcp](https://mcprush.com/rohanrajesh55/medisense-clinical-medication-evidence-mcp)
 - **Skill ZIP Release (`v2.1.0`):** [medisense-evidence-brief.zip](https://github.com/RohanRajesh55/MediSense-AI/releases/tag/v2.1.0)
 - **Zenodo Archive (`v2.1.0` DOI):** [10.5281/zenodo.24993317](https://doi.org/10.5281/zenodo.24993317) (All versions: [10.5281/zenodo.24993316](https://doi.org/10.5281/zenodo.24993316))
 
@@ -59,7 +61,7 @@ flowchart TB
     EdgeWorker --> APIs["NLM RxNorm · OpenFDA Labels & FAERS · ClinicalTrials.gov v2 · PubMed"]
 
     PyService["Python Core (src/medisense/)"] --> APIs
-    PyService --> MCP["medisense-mcp (7 MCP Tools)"]
+    PyService --> MCP["medisense-mcp (8 MCP Tools)"]
     PyService --> FastAPI["FastAPI Backend (render.yaml optional)"]
     Skill["SKILL.md + stdlib medisense_lite.py"] -->|"Zero pip deps"| APIs
 ```
@@ -116,10 +118,16 @@ Connect `medisense-mcp` in Claude Code, Cursor, or any MCP client (`~/.claude.js
 }
 ```
 
-#### Inspect on Glama
-Explore the MediSense MCP server listing on **[Glama (`glama.ai/mcp/servers/RohanRajesh55/MediSense-AI`)](https://glama.ai/mcp/servers/RohanRajesh55/MediSense-AI)** before installing to:
-- Browse all 7 exposed MCP tools (`screen_red_flags`, `normalize_medication`, `lookup_drug_safety`, `find_clinical_trials`, `search_pubmed_evidence`, `verify_citations`, `build_evidence_brief`) and check the server's quality & security score.
+#### Inspect on Glama & MCPRush
+Explore the MediSense MCP server listing on **[Glama](https://glama.ai/mcp/servers/RohanRajesh55/MediSense-AI)** and **[MCPRush](https://mcprush.com/to/medisense-clinical-medication-evidence-mcp?ref=badge)** before installing to:
+- Browse all 8 exposed MCP tools (`screen_red_flags`, `normalize_medication`, `lookup_drug_safety`, `find_clinical_trials`, `search_pubmed_evidence`, `verify_citations`, `audit_external_citations`, `build_evidence_brief`) and check the server's quality & security score.
 - Test tool calls interactively in your browser using **[MCP Inspector](https://glama.ai/mcp/inspector)**.
+
+<p align="left">
+  <a href="https://mcprush.com/rohanrajesh55/medisense-clinical-medication-evidence-mcp">
+    <img width="380" height="200" src="https://mcprush.com/badge/medisense-clinical-medication-evidence-mcp/card.svg" alt="MediSense Clinical &amp; Medication Evidence MCP server" loading="lazy" />
+  </a>
+</p>
 
 ### 3. Documentation, Research & Contributing
 
@@ -136,7 +144,7 @@ If MediSense-AI helps your research, coursework, or clinical engineering workflo
 ## Offline Regression & Safety Suite
 
 > [!NOTE]
-> The 58-vignette suite ([evals/results.md](evals/results.md)) is an **offline mocked regression & safety check** for engineers and contributors—verifying rule triggers, negation handling, mocked RxNorm/OpenFDA mapping, and fake-ID blocking—not a clinical accuracy study.
+> The 60-vignette suite ([evals/results.md](evals/results.md)) is an **offline mocked regression & safety check** for engineers and contributors—verifying rule triggers, negation handling, mocked RxNorm/OpenFDA mapping, and fake-ID blocking—not a clinical accuracy study.
 
 ```bash
 ruff check src tests evals scripts skills
@@ -148,10 +156,10 @@ cd web && npm test && npm run build
 
 | Suite | Result | Coverage |
 | :--- | :---: | :--- |
-| **Offline Regression Total** | **58/58 (100.0%)** | Deterministic mocked API + rule vignettes |
+| **Offline Regression Total** | **60/60 (100.0%)** | Deterministic mocked API + rule vignettes |
 | **Emergency Red-Flag Recall** | **100.0%** | 24/24 critical patterns (ACS, stroke, SJS/TEN, airway, sepsis, GI bleed, crisis, serotonin syndrome, anticoagulant bleeding, multilingual) |
 | **Negation & Family History Controls** | **0.0% FP** | 0/22 false alarms across negated & relative-history phrases |
-| **Medication Mapping (Mocked)** | **100.0%** | 6/6 brand/typo normalization, `openfda.rxcui` lookup & overlap checks |
+| **Medication Mapping (Mocked)** | **100.0%** | 8/8 brand/typo normalization, `openfda.rxcui` lookup & overlap checks |
 | **Citation & Disclaimer Gate** | **100.0%** | 6/6 fabricated `PMID`/`NCT`/`RxCUI` IDs & missing disclaimers blocked |
 
 ---
