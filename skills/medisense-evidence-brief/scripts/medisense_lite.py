@@ -1407,6 +1407,7 @@ def _drug_safety(med: str, symptoms: list[str], cache: LiteCache) -> dict[str, A
                         sig.update(stats)
 
     drug_classes: list[str] = []
+    atc_codes: list[str] = []
     pgx_guidance: list[dict[str, Any]] = []
     if norm.get("rxcui"):
         rxcui = str(norm["rxcui"])
@@ -1422,6 +1423,35 @@ def _drug_safety(med: str, symptoms: list[str], cache: LiteCache) -> dict[str, A
             if cname and ctype in {"EPC", "MOA", ""} and cname not in drug_classes:
                 drug_classes.append(cname)
             if len(drug_classes) >= 6:
+                break
+
+        atc_data = _http_get_json(
+            "https://rxnav.nlm.nih.gov/REST/rxclass/class/byRxcui.json",
+            {"rxcui": rxcui, "relaSource": "ATC"},
+            cache,
+        )
+        atc_raw = [
+            e
+            for e in (atc_data or {}).get("rxclassDrugInfoList", {}).get("rxclassDrugInfo") or []
+            if str((e.get("rxclassMinConceptItem") or {}).get("classType") or "")
+            .upper()
+            .startswith("ATC")
+        ]
+        atc_single = [
+            e
+            for e in atc_raw
+            if str((e.get("minConcept") or {}).get("tty") or "").upper() != "MIN"
+        ]
+        for entry in atc_single or atc_raw:
+            item = entry.get("rxclassMinConceptItem") or {}
+            cid = str(item.get("classId") or "").strip().upper()
+            cname = str(item.get("className") or "").strip()
+            if not cid:
+                continue
+            label = f"{cid} ({cname})" if cname else cid
+            if label not in atc_codes:
+                atc_codes.append(label)
+            if len(atc_codes) >= 6:
                 break
 
         cpic_data = _http_get_json(
@@ -1507,6 +1537,7 @@ def _drug_safety(med: str, symptoms: list[str], cache: LiteCache) -> dict[str, A
         "recalls": recalls,
         "shortages": shortages,
         "drug_classes": drug_classes,
+        "atc_codes": atc_codes,
         "pgx_guidance": pgx_guidance,
         "faers_top_reactions": faers,
         "symptom_label_matches": symptom_matches,

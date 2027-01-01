@@ -61,6 +61,68 @@ def test_expand_class_terms_extracts_clinical_aliases() -> None:
     )
     assert "nsaid" in terms
     assert "nsaids" in terms
+    # Live RxClass FDASPL omits "Selective" in SSRI EPCs and returns CYP MOA tags.
+    ssri_terms = expand_class_terms(["Serotonin Reuptake Inhibitor"])
+    assert "ssri" in ssri_terms and "ssris" in ssri_terms
+    assert "ssri" in expand_class_terms([], ["N06AB (Selective serotonin reuptake inhibitors)"])
+    assert "cytochrome p450 2c19 inhibitors" not in expand_class_terms(
+        ["Cytochrome P450 2C19 Inhibitors"]
+    )
+
+
+async def test_rxclass_atc_enrichment_prefers_single_ingredient_over_combos() -> None:
+    """RxClass ATC fetch keeps single-ingredient ATC codes and drops MIN combo bleed."""
+    from medisense.connectors.pharmacogenomics import RxClassConnector
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if (
+            request.url.path.endswith("/rxclass/class/byRxcui.json")
+            and request.url.params.get("relaSource") == "ATC"
+        ):
+            return httpx.Response(
+                200,
+                json={
+                    "rxclassDrugInfoList": {
+                        "rxclassDrugInfo": [
+                            {
+                                "minConcept": {
+                                    "rxcui": "1189803",
+                                    "name": "simvastatin / sitagliptin",
+                                    "tty": "MIN",
+                                },
+                                "rxclassMinConceptItem": {
+                                    "classId": "A10BH",
+                                    "className": "Dipeptidyl peptidase 4 (DPP-4) inhibitors",
+                                    "classType": "ATC1-4",
+                                },
+                            },
+                            {
+                                "minConcept": {
+                                    "rxcui": "36567",
+                                    "name": "simvastatin",
+                                    "tty": "IN",
+                                },
+                                "rxclassMinConceptItem": {
+                                    "classId": "C10AA",
+                                    "className": "HMG CoA reductase inhibitors",
+                                    "classType": "ATC1-4",
+                                },
+                            },
+                        ]
+                    }
+                },
+            )
+        return httpx.Response(404, json={})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as hc:
+        conn = RxClassConnector(
+            CachedAPIClient(
+                cache=SQLiteTTLCache(":memory:"), http_client=hc, rate_limiter=HostRateLimiter()
+            )
+        )
+        atc_codes, trace = await conn.get_atc_codes("36567")
+    assert atc_codes == ["C10AA (HMG CoA reductase inhibitors)"]
+    assert trace is not None and trace.status == "ok"
 
 
 def _research_handler(request: httpx.Request) -> httpx.Response:
@@ -77,6 +139,34 @@ def _research_handler(request: httpx.Request) -> httpx.Response:
             200, json={"properties": {"rxcui": cid, "name": names[cid], "tty": "IN"}}
         )
     if path.endswith("/rxclass/class/byRxcui.json"):
+        if params.get("relaSource") == "ATC":
+            if params.get("rxcui") == "5640":
+                return httpx.Response(
+                    200,
+                    json={
+                        "rxclassDrugInfoList": {
+                            "rxclassDrugInfo": [
+                                {
+                                    "minConcept": {"tty": "MIN", "name": "codeine / ibuprofen"},
+                                    "rxclassMinConceptItem": {
+                                        "classId": "N02AJ",
+                                        "className": "Opioids in combination",
+                                        "classType": "ATC1-4",
+                                    },
+                                },
+                                {
+                                    "minConcept": {"tty": "IN", "name": "ibuprofen"},
+                                    "rxclassMinConceptItem": {
+                                        "classId": "M01AE",
+                                        "className": "Propionic acid derivatives",
+                                        "classType": "ATC1-4",
+                                    },
+                                },
+                            ]
+                        }
+                    },
+                )
+            return httpx.Response(200, json={"rxclassDrugInfoList": {}})
         if params.get("rxcui") == "5640":
             return httpx.Response(
                 200,
@@ -252,8 +342,9 @@ async def test_service_end_to_end_research_enrichment() -> None:
     assert len(ibu.full_label_sections["warnings"]) > 800
     assert len(ibu.warnings[0]) <= 555
 
-    # RxClass EPC tag + FAERS disproportionality signal metrics
+    # RxClass EPC tag, ATC single-ingredient code & FAERS disproportionality signal metrics
     assert "Nonsteroidal Anti-inflammatory Drug [EPC]" in ibu.drug_classes
+    assert ibu.atc_codes == ["M01AE (Propionic acid derivatives)"]
     gi = next(r for r in ibu.faers_top_reactions if "HAEMORRHAGE" in r.term)
     assert gi.is_disproportionality_signal is True
     assert gi.prr and gi.prr > 2.0

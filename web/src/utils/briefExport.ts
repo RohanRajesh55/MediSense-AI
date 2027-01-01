@@ -108,7 +108,12 @@ export function buildBriefExportModel(brief: EvidenceBrief, generatedAt = new Da
           "Keyword match only: absence of a match never guarantees absence of an interaction. Ask your pharmacist.",
         ],
         items: mentions.map((m) => {
-          const label = m.match_type === "class" ? `class ${m.matched_term} (${m.mentioned_drug})` : m.mentioned_drug;
+          const label =
+            m.match_type === "class"
+              ? `class ${m.matched_term} (${m.mentioned_drug})`
+              : m.match_type === "enzyme"
+                ? `CYP450 ${m.matched_term} (${m.mentioned_drug})`
+                : m.mentioned_drug;
           return `${label} (${m.section === "drug_interactions" ? "Drug Interactions" : "Contraindications"}): ${oneLine(m.excerpt)}`;
         }),
       });

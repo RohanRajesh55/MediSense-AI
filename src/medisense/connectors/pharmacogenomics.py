@@ -42,6 +42,49 @@ class RxClassConnector:
             trace.status = "empty"
         return classes, trace
 
+    async def get_atc_codes(self, rxcui: str | None) -> tuple[list[str], ToolTraceEntry | None]:
+        """Return deduplicated WHO ATC codes & names for *rxcui*, preferring single ingredients."""
+        if not rxcui:
+            return [], None
+        data, trace = await self._client.get_json(
+            "rxclass.atc",
+            RXCLASS_BASE,
+            params={"rxcui": rxcui, "relaSource": "ATC"},
+            ttl_seconds=604800,
+            tool_name="rxclass_atc",
+        )
+        entries = (data or {}).get("rxclassDrugInfoList", {}).get("rxclassDrugInfo") or []
+        atc_entries = [
+            e
+            for e in entries
+            if str((e.get("rxclassMinConceptItem") or {}).get("classType") or "")
+            .upper()
+            .startswith("ATC")
+        ]
+        # Prefer single-ingredient concepts over multi-ingredient (MIN) combo products so
+        # e.g. simvastatin does not inherit DPP-4 inhibitor codes from sitagliptin/simvastatin.
+        single = [
+            e
+            for e in atc_entries
+            if str((e.get("minConcept") or {}).get("tty") or "").upper() != "MIN"
+        ]
+        selected = single or atc_entries
+        codes: list[str] = []
+        for entry in selected:
+            item = entry.get("rxclassMinConceptItem") or {}
+            cid = str(item.get("classId") or "").strip().upper()
+            cname = str(item.get("className") or "").strip()
+            if not cid:
+                continue
+            label = f"{cid} ({cname})" if cname else cid
+            if label not in codes:
+                codes.append(label)
+            if len(codes) >= 6:
+                break
+        if not codes and trace.status == "ok":
+            trace.status = "empty"
+        return codes, trace
+
 
 class CPICConnector:
     """Retrieve peer-reviewed CPIC Level A/B pharmacogenomic gene-drug pairs."""

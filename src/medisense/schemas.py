@@ -92,7 +92,7 @@ class CoMedicationMention(BaseModel):
     matched_term: str
     section: Literal["drug_interactions", "contraindications"]
     excerpt: str
-    match_type: Literal["direct", "class"] = "direct"
+    match_type: Literal["direct", "class", "enzyme"] = "direct"
 
 
 class FDARecallNotice(BaseModel):
@@ -157,6 +157,7 @@ class FDADrugSafetyReport(BaseModel):
     notes: str | None = None
     co_medication_mentions: list[CoMedicationMention] = Field(default_factory=list)
     drug_classes: list[str] = Field(default_factory=list)
+    atc_codes: list[str] = Field(default_factory=list)
     pgx_guidance: list[PharmacogenomicGuidance] = Field(default_factory=list)
     recalls: list[FDARecallNotice] = Field(default_factory=list)
     shortages: list[FDAShortageNotice] = Field(default_factory=list)

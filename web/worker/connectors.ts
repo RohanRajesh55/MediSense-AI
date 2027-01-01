@@ -206,7 +206,7 @@ function mentionTerms(r: FDADrugSafetyReport): string[] {
 
 const CLASS_TERM_ALIASES: Array<[string, string[]]> = [
   ["nonsteroidal anti-inflammatory", ["nsaid", "nsaids", "nonsteroidal anti-inflammatory"]],
-  ["selective serotonin reuptake inhibitor", ["ssri", "ssris", "serotonergic"]],
+  ["serotonin reuptake inhibitor", ["ssri", "ssris", "serotonergic"]],
   ["serotonin and norepinephrine reuptake inhibitor", ["snri", "snris", "serotonergic"]],
   ["monoamine oxidase inhibitor", ["maoi", "maois", "monoamine oxidase inhibitor"]],
   ["vitamin k antagonist", ["anticoagulant", "anticoagulants", "vitamin k antagonist"]],
@@ -217,14 +217,105 @@ const CLASS_TERM_ALIASES: Array<[string, string[]]> = [
   ["angiotensin receptor blocker", ["arb", "arbs", "angiotensin receptor blocker"]],
   ["beta-adrenergic blocker", ["beta blocker", "beta blockers", "beta-blocker"]],
   ["hmg-coa reductase inhibitor", ["statin", "statins", "hmg-coa reductase inhibitor"]],
+  ["hmg coa reductase inhibitor", ["statin", "statins", "hmg-coa reductase inhibitor"]],
   ["proton pump inhibitor", ["proton pump inhibitor", "proton pump inhibitors", "ppi"]],
 ];
 
-export function expandClassTerms(drugClasses: string[] | undefined): string[] {
+const CYP_CLASS_RE =
+  /\b(?:cytochrome\s+p450\s+|cyp\s*)(1a2|2b6|2c8|2c9|2c19|2d6|3a4|3a5|3a)\s+(inhibitor|inducer|substrate)s?\b/gi;
+const ATC_NAME_RE = /^[A-Z]\d{2}[A-Z]{0,2}\d*\s*\((.+)\)$/;
+
+const CYP_ROLE_DRUGS: Array<[string, "substrate" | "inhibitor" | "inducer", Set<string>]> = [
+  ["CYP1A2", "substrate", new Set(["theophylline", "tizanidine", "clozapine", "duloxetine", "caffeine"])],
+  ["CYP1A2", "inhibitor", new Set(["fluvoxamine", "ciprofloxacin"])],
+  ["CYP1A2", "inducer", new Set(["rifampin", "phenytoin", "carbamazepine"])],
+  ["CYP2C8", "substrate", new Set(["repaglinide", "pioglitazone"])],
+  ["CYP2C8", "inhibitor", new Set(["gemfibrozil", "clopidogrel"])],
+  ["CYP2C9", "substrate", new Set(["warfarin", "phenytoin", "celecoxib", "glipizide"])],
+  ["CYP2C9", "inhibitor", new Set(["fluconazole", "amiodarone", "miconazole", "voriconazole", "sulfamethoxazole"])],
+  ["CYP2C9", "inducer", new Set(["rifampin", "carbamazepine", "phenobarbital", "phenytoin"])],
+  ["CYP2C19", "substrate", new Set(["clopidogrel", "omeprazole", "lansoprazole", "voriconazole", "citalopram", "escitalopram"])],
+  ["CYP2C19", "inhibitor", new Set(["fluvoxamine", "fluconazole", "omeprazole", "esomeprazole", "fluoxetine", "voriconazole"])],
+  ["CYP2C19", "inducer", new Set(["rifampin", "carbamazepine", "st john's wort", "phenytoin"])],
+  [
+    "CYP2D6",
+    "substrate",
+    new Set([
+      "tramadol",
+      "codeine",
+      "dextromethorphan",
+      "metoprolol",
+      "atomoxetine",
+      "desipramine",
+      "nortriptyline",
+      "tamoxifen",
+      "oxycodone",
+    ]),
+  ],
+  [
+    "CYP2D6",
+    "inhibitor",
+    new Set(["fluoxetine", "paroxetine", "bupropion", "quinidine", "terbinafine", "duloxetine", "mirabegron"]),
+  ],
+  [
+    "CYP3A4",
+    "substrate",
+    new Set([
+      "simvastatin",
+      "lovastatin",
+      "atorvastatin",
+      "midazolam",
+      "triazolam",
+      "tacrolimus",
+      "cyclosporine",
+      "apixaban",
+      "rivaroxaban",
+      "fentanyl",
+      "oxycodone",
+      "colchicine",
+      "sildenafil",
+      "warfarin",
+      "tramadol",
+      "codeine",
+    ]),
+  ],
+  [
+    "CYP3A4",
+    "inhibitor",
+    new Set([
+      "clarithromycin",
+      "itraconazole",
+      "ketoconazole",
+      "posaconazole",
+      "voriconazole",
+      "ritonavir",
+      "cobicistat",
+      "nirmatrelvir",
+      "erythromycin",
+      "diltiazem",
+      "verapamil",
+      "fluconazole",
+      "amiodarone",
+    ]),
+  ],
+  [
+    "CYP3A4",
+    "inducer",
+    new Set(["rifampin", "carbamazepine", "phenytoin", "phenobarbital", "st john's wort", "efavirenz", "enzalutamide"]),
+  ],
+];
+
+export function expandClassTerms(drugClasses: string[] | undefined, atcCodes?: string[]): string[] {
+  const candidates: string[] = [...(drugClasses ?? [])];
+  for (const atc of atcCodes ?? []) {
+    const m = String(atc).trim().match(ATC_NAME_RE);
+    if (m?.[1]) candidates.push(m[1]);
+  }
   const out: string[] = [];
-  for (const clsName of drugClasses ?? []) {
+  for (const clsName of candidates) {
     const norm = String(clsName).toLowerCase().split(/\s+/).filter(Boolean).join(" ");
-    if (!norm) continue;
+    CYP_CLASS_RE.lastIndex = 0;
+    if (!norm || CYP_CLASS_RE.test(norm)) continue;
     if (norm.length >= 4 && !out.includes(norm)) out.push(norm);
     for (const [prefix, aliases] of CLASS_TERM_ALIASES) {
       if (norm.includes(prefix)) {
@@ -235,6 +326,68 @@ export function expandClassTerms(drugClasses: string[] | undefined): string[] {
     }
   }
   return out;
+}
+
+export function extractCypRoles(
+  ingredients: string[],
+  drugClasses?: string[],
+): Array<[string, "substrate" | "inhibitor" | "inducer"]> {
+  const roles: Array<[string, "substrate" | "inhibitor" | "inducer"]> = [];
+  const seen = new Set<string>();
+  const add = (enzyme: string, role: "substrate" | "inhibitor" | "inducer") => {
+    const key = `${enzyme}|${role}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      roles.push([enzyme, role]);
+    }
+  };
+
+  for (const clsName of drugClasses ?? []) {
+    for (const m of String(clsName).matchAll(CYP_CLASS_RE)) {
+      const iso = m[1].toUpperCase();
+      const enzyme = iso === "3A" || iso === "3A5" ? "CYP3A4" : `CYP${iso}`;
+      add(enzyme, m[2].toLowerCase() as "substrate" | "inhibitor" | "inducer");
+    }
+  }
+
+  const ingSet = new Set(ingredients.map((i) => String(i).toLowerCase().split(/\s+/).filter(Boolean).join(" ")));
+  for (const [enzyme, role, members] of CYP_ROLE_DRUGS) {
+    for (const ing of ingSet) {
+      if (members.has(ing)) {
+        add(enzyme, role);
+        break;
+      }
+    }
+  }
+  return roles;
+}
+
+function cypRolePatterns(enzyme: string, role: "substrate" | "inhibitor" | "inducer"): RegExp[] {
+  const iso = enzyme.toUpperCase().startsWith("CYP") ? enzyme.slice(3) : enzyme;
+  const enz =
+    iso.toUpperCase() === "3A4"
+      ? String.raw`(?:cyp\s*3a(?:4(?:/5)?)?|cytochrome\s+p450\s+3a(?:4(?:/5)?)?)`
+      : `(?:cyp\\s*${escapeRegex(iso)}|cytochrome\\s+p450\\s+${escapeRegex(iso)})`;
+  if (role === "inhibitor") {
+    return [
+      new RegExp(`(?<![a-z0-9])${enz}(?:\\s+(?:iso)?enzymes?)?\\s+inhibitors?(?![a-z0-9])`, "i"),
+      new RegExp(`(?<![a-z0-9])inhibitors?(?:\\s+(?:and|or)\\s+inducers?)?\\s+of\\s+${enz}(?![a-z0-9])`, "i"),
+    ];
+  }
+  if (role === "inducer") {
+    return [
+      new RegExp(`(?<![a-z0-9])${enz}(?:\\s+(?:iso)?enzymes?)?\\s+inducers?(?![a-z0-9])`, "i"),
+      new RegExp(`(?<![a-z0-9])inducers?(?:\\s+(?:and|or)\\s+inhibitors?)?\\s+of\\s+${enz}(?![a-z0-9])`, "i"),
+    ];
+  }
+  return [
+    new RegExp(`(?<![a-z0-9])${enz}\\s+substrates?(?![a-z0-9])`, "i"),
+    new RegExp(`(?<![a-z0-9])substrates?\\s+of\\s+${enz}(?![a-z0-9])`, "i"),
+    new RegExp(
+      `(?<![a-z0-9])metabolized\\s+(?:(?:primarily|predominantly|mainly|extensively|largely)\\s+)?by\\s+${enz}(?![a-z0-9])`,
+      "i",
+    ),
+  ];
 }
 
 const SYMPTOM_SYNONYMS: Record<string, string[]> = {
@@ -358,18 +511,20 @@ export function findCoMedicationMentions(
   sections: LabelSections[],
 ): CoMedicationMention[][] {
   const terms = reports.map(mentionTerms);
-  const classTerms = reports.map((r) => expandClassTerms(r.drug_classes));
+  const classTerms = reports.map((r) => expandClassTerms(r.drug_classes, r.atc_codes));
+  const cypRoles = reports.map((r, idx) => extractCypRoles(terms[idx], r.drug_classes));
   const display = (r: FDADrugSafetyReport) => r.normalized.ingredient_name ?? r.query;
   return reports.map((report, i) => {
     const own = new Set(terms[i]);
     const ownClasses = new Set(classTerms[i]);
+    const ownCyp = new Set(cypRoles[i].map(([e, role]) => `${e}|${role}`));
     const found: CoMedicationMention[] = [];
     reports.forEach((other, j) => {
       if (i === j) return;
       for (const section of LABEL_SECTIONS) {
         const text = sections[i]?.[section] ?? "";
         if (!text) continue;
-        let hit: { term: string; excerpt: string; matchType: "direct" | "class" } | null = null;
+        let hit: { term: string; excerpt: string; matchType: "direct" | "class" | "enzyme" } | null = null;
         for (const term of terms[j]) {
           if (own.has(term)) continue; // shared ingredient (e.g. two acetaminophen products)
           const pattern = new RegExp(`(?<![a-z0-9])${escapeRegex(term)}(?![a-z0-9])`, "i");
@@ -386,6 +541,22 @@ export function findCoMedicationMentions(
               hit = { term: cterm, excerpt: mentionExcerpt(text, pattern), matchType: "class" };
               break;
             }
+          }
+        }
+        if (!hit) {
+          for (const [enzyme, role] of cypRoles[j]) {
+            if (ownCyp.has(`${enzyme}|${role}`)) continue;
+            for (const pattern of cypRolePatterns(enzyme, role)) {
+              if (pattern.test(text)) {
+                hit = {
+                  term: `${enzyme} ${role}`,
+                  excerpt: mentionExcerpt(text, pattern),
+                  matchType: "enzyme",
+                };
+                break;
+              }
+            }
+            if (hit) break;
           }
         }
         if (hit) {
@@ -1241,11 +1412,11 @@ export async function lookupDrugSafety(
     }
   }
 
-  const [drugClasses, pgxGuidance] = await (async (): Promise<
-    [string[], PharmacogenomicGuidance[]]
+  const [drugClasses, atcCodes, pgxGuidance] = await (async (): Promise<
+    [string[], string[], PharmacogenomicGuidance[]]
   > => {
-    if (!drug.rxcui) return [[], []];
-    const [clsRes, pgxRes] = await Promise.all([
+    if (!drug.rxcui) return [[], [], []];
+    const [clsRes, atcRes, pgxRes] = await Promise.all([
       cachedGetJson<{
         rxclassDrugInfoList?: {
           rxclassDrugInfo?: Array<{ rxclassMinConceptItem?: { className?: string; classType?: string } }>;
@@ -1257,6 +1428,21 @@ export async function lookupDrugSafety(
         { rxcui: drug.rxcui, relaSource: "FDASPL" },
         604800,
         "rxclass_fdaspl",
+      ).catch(() => null),
+      cachedGetJson<{
+        rxclassDrugInfoList?: {
+          rxclassDrugInfo?: Array<{
+            minConcept?: { tty?: string };
+            rxclassMinConceptItem?: { classId?: string; className?: string; classType?: string };
+          }>;
+        };
+      }>(
+        db,
+        "rxclass.atc",
+        "https://rxnav.nlm.nih.gov/REST/rxclass/class/byRxcui.json",
+        { rxcui: drug.rxcui, relaSource: "ATC" },
+        604800,
+        "rxclass_atc",
       ).catch(() => null),
       cachedGetJson<
         Array<{
@@ -1279,6 +1465,7 @@ export async function lookupDrugSafety(
       ).catch(() => null),
     ]);
     if (clsRes?.trace && clsRes.trace.status !== "error") traces.push(clsRes.trace);
+    if (atcRes?.trace && atcRes.trace.status !== "error") traces.push(atcRes.trace);
     if (pgxRes?.trace && pgxRes.trace.status !== "error") traces.push(pgxRes.trace);
 
     const classes: string[] = [];
@@ -1290,6 +1477,25 @@ export async function lookupDrugSafety(
         classes.push(name);
       }
       if (classes.length >= 6) break;
+    }
+
+    const rawAtc = (atcRes?.data?.rxclassDrugInfoList?.rxclassDrugInfo ?? []).filter((entry) =>
+      String(entry.rxclassMinConceptItem?.classType ?? "")
+        .toUpperCase()
+        .startsWith("ATC"),
+    );
+    const singleAtc = rawAtc.filter(
+      (entry) => String(entry.minConcept?.tty ?? "").toUpperCase() !== "MIN",
+    );
+    const atcList: string[] = [];
+    for (const entry of singleAtc.length > 0 ? singleAtc : rawAtc) {
+      const item = entry.rxclassMinConceptItem;
+      const cid = String(item?.classId ?? "").trim().toUpperCase();
+      const cname = String(item?.className ?? "").trim();
+      if (!cid) continue;
+      const label = cname ? `${cid} (${cname})` : cid;
+      if (!atcList.includes(label)) atcList.push(label);
+      if (atcList.length >= 6) break;
     }
 
     const pgx: PharmacogenomicGuidance[] = [];
@@ -1310,7 +1516,7 @@ export async function lookupDrugSafety(
         citations: (row.citations ?? []).map(String).filter(Boolean).slice(0, 4),
       });
     }
-    return [classes, pgx];
+    return [classes, atcList, pgx];
   })();
 
   const boxed = excerpt(labelRecord?.boxed_warning, 700);
@@ -1520,6 +1726,7 @@ export async function lookupDrugSafety(
       faers_caveat: FAERS_CAVEAT,
       source_urls: sourceUrls,
       drug_classes: drugClasses,
+      ...(atcCodes.length > 0 ? { atc_codes: atcCodes } : {}),
       pgx_guidance: pgxGuidance,
       ...(recalls.length > 0 ? { recalls } : {}),
       ...(shortages.length > 0 ? { shortages } : {}),

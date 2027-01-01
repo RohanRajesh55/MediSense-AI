@@ -71,6 +71,13 @@ def _build_clinician_questions(
                     f"{section} section. Is any dose adjustment or monitoring needed? "
                     f"(Please check with my pharmacist too.)"
                 )
+            elif mention.match_type == "enzyme":
+                questions.append(
+                    f"The FDA label for {mention.label_drug} warns about CYP450 metabolic "
+                    f"enzyme role '{mention.matched_term}' (which applies to "
+                    f"{mention.mentioned_drug}) in its {section} section. Is any dose "
+                    f"adjustment or monitoring needed? (Please check with my pharmacist too.)"
+                )
             else:
                 questions.append(
                     f"The FDA label for {mention.label_drug} mentions {mention.mentioned_drug} "
@@ -152,9 +159,10 @@ class MediSenseService:
     ) -> tuple[FDADrugSafetyReport, list[ToolTraceEntry]]:
         """Normalize a medication via RxNorm and retrieve OpenFDA, RxClass & CPIC PGx data."""
         norm, rx_traces = await self.rxnorm.normalize_drug(medication)
-        fda_out, rxclass_out, cpic_out = await asyncio.gather(
+        fda_out, rxclass_out, atc_out, cpic_out = await asyncio.gather(
             self.openfda.lookup_drug_safety(norm, symptoms=symptoms),
             self.rxclass.get_drug_classes(norm.rxcui),
+            self.rxclass.get_atc_codes(norm.rxcui),
             self.cpic.get_pgx_guidance(norm.rxcui),
             return_exceptions=True,
         )
@@ -167,6 +175,11 @@ class MediSenseService:
             report.drug_classes = classes
             if cls_trace is not None and cls_trace.status != "error":
                 traces.append(cls_trace)
+        if not isinstance(atc_out, BaseException):
+            atc_codes, atc_trace = atc_out
+            report.atc_codes = atc_codes
+            if atc_trace is not None and atc_trace.status != "error":
+                traces.append(atc_trace)
         if not isinstance(cpic_out, BaseException):
             pgx, pgx_trace = cpic_out
             report.pgx_guidance = pgx

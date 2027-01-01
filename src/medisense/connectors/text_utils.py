@@ -166,7 +166,7 @@ def classify_pubmed_evidence(pub_types: list[str]) -> tuple[str, bool]:
 
 _CLASS_TERM_ALIASES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("nonsteroidal anti-inflammatory", ("nsaid", "nsaids", "nonsteroidal anti-inflammatory")),
-    ("selective serotonin reuptake inhibitor", ("ssri", "ssris", "serotonergic")),
+    ("serotonin reuptake inhibitor", ("ssri", "ssris", "serotonergic")),
     ("serotonin and norepinephrine reuptake inhibitor", ("snri", "snris", "serotonergic")),
     ("monoamine oxidase inhibitor", ("maoi", "maois", "monoamine oxidase inhibitor")),
     ("vitamin k antagonist", ("anticoagulant", "anticoagulants", "vitamin k antagonist")),
@@ -177,16 +177,128 @@ _CLASS_TERM_ALIASES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("angiotensin receptor blocker", ("arb", "arbs", "angiotensin receptor blocker")),
     ("beta-adrenergic blocker", ("beta blocker", "beta blockers", "beta-blocker")),
     ("hmg-coa reductase inhibitor", ("statin", "statins", "hmg-coa reductase inhibitor")),
+    ("hmg coa reductase inhibitor", ("statin", "statins", "hmg-coa reductase inhibitor")),
     ("proton pump inhibitor", ("proton pump inhibitor", "proton pump inhibitors", "ppi")),
 )
 
+_CYP_CLASS_RE = re.compile(
+    r"\b(?:cytochrome\s+p450\s+|cyp\s*)(1a2|2b6|2c8|2c9|2c19|2d6|3a4|3a5|3a)"
+    r"\s+(inhibitor|inducer|substrate)s?\b",
+    re.IGNORECASE,
+)
+_ATC_NAME_RE = re.compile(r"^[A-Z]\d{2}[A-Z]{0,2}\d*\s*\((.+)\)$")
 
-def expand_class_terms(drug_classes: Sequence[str]) -> list[str]:
-    """Expand FDA EPC/MOA class strings into concise DDI label-matching terms."""
+# Curated FDA CDER / ICH M12 clinical index CYP450 substrates, inhibitors, and inducers.
+_CYP_ROLE_DRUGS: dict[tuple[str, str], frozenset[str]] = {
+    ("CYP1A2", "substrate"): frozenset(
+        {"theophylline", "tizanidine", "clozapine", "duloxetine", "caffeine"}
+    ),
+    ("CYP1A2", "inhibitor"): frozenset({"fluvoxamine", "ciprofloxacin"}),
+    ("CYP1A2", "inducer"): frozenset({"rifampin", "phenytoin", "carbamazepine"}),
+    ("CYP2C8", "substrate"): frozenset({"repaglinide", "pioglitazone"}),
+    ("CYP2C8", "inhibitor"): frozenset({"gemfibrozil", "clopidogrel"}),
+    ("CYP2C9", "substrate"): frozenset({"warfarin", "phenytoin", "celecoxib", "glipizide"}),
+    ("CYP2C9", "inhibitor"): frozenset(
+        {"fluconazole", "amiodarone", "miconazole", "voriconazole", "sulfamethoxazole"}
+    ),
+    ("CYP2C9", "inducer"): frozenset({"rifampin", "carbamazepine", "phenobarbital", "phenytoin"}),
+    ("CYP2C19", "substrate"): frozenset(
+        {"clopidogrel", "omeprazole", "lansoprazole", "voriconazole", "citalopram", "escitalopram"}
+    ),
+    ("CYP2C19", "inhibitor"): frozenset(
+        {"fluvoxamine", "fluconazole", "omeprazole", "esomeprazole", "fluoxetine", "voriconazole"}
+    ),
+    ("CYP2C19", "inducer"): frozenset(
+        {"rifampin", "carbamazepine", "st john's wort", "phenytoin"}
+    ),
+    ("CYP2D6", "substrate"): frozenset(
+        {
+            "tramadol",
+            "codeine",
+            "dextromethorphan",
+            "metoprolol",
+            "atomoxetine",
+            "desipramine",
+            "nortriptyline",
+            "tamoxifen",
+            "oxycodone",
+        }
+    ),
+    ("CYP2D6", "inhibitor"): frozenset(
+        {
+            "fluoxetine",
+            "paroxetine",
+            "bupropion",
+            "quinidine",
+            "terbinafine",
+            "duloxetine",
+            "mirabegron",
+        }
+    ),
+    ("CYP3A4", "substrate"): frozenset(
+        {
+            "simvastatin",
+            "lovastatin",
+            "atorvastatin",
+            "midazolam",
+            "triazolam",
+            "tacrolimus",
+            "cyclosporine",
+            "apixaban",
+            "rivaroxaban",
+            "fentanyl",
+            "oxycodone",
+            "colchicine",
+            "sildenafil",
+            "warfarin",
+            "tramadol",
+            "codeine",
+        }
+    ),
+    ("CYP3A4", "inhibitor"): frozenset(
+        {
+            "clarithromycin",
+            "itraconazole",
+            "ketoconazole",
+            "posaconazole",
+            "voriconazole",
+            "ritonavir",
+            "cobicistat",
+            "nirmatrelvir",
+            "erythromycin",
+            "diltiazem",
+            "verapamil",
+            "fluconazole",
+            "amiodarone",
+        }
+    ),
+    ("CYP3A4", "inducer"): frozenset(
+        {
+            "rifampin",
+            "carbamazepine",
+            "phenytoin",
+            "phenobarbital",
+            "st john's wort",
+            "efavirenz",
+            "enzalutamide",
+        }
+    ),
+}
+
+
+def expand_class_terms(
+    drug_classes: Sequence[str], atc_codes: Sequence[str] = ()
+) -> list[str]:
+    """Expand FDA EPC/MOA and ATC class strings into concise DDI label-matching terms."""
+    candidates: list[str] = list(drug_classes)
+    for atc in atc_codes:
+        m = _ATC_NAME_RE.match(str(atc).strip())
+        if m:
+            candidates.append(m.group(1))
     out: list[str] = []
-    for cls_name in drug_classes:
+    for cls_name in candidates:
         norm = " ".join(str(cls_name).lower().split())
-        if not norm:
+        if not norm or _CYP_CLASS_RE.search(norm):
             continue
         if len(norm) >= 4 and norm not in out:
             out.append(norm)
@@ -196,3 +308,57 @@ def expand_class_terms(drug_classes: Sequence[str]) -> list[str]:
                     if alias not in out:
                         out.append(alias)
     return out
+
+
+def extract_cyp_roles(
+    ingredients: Sequence[str], drug_classes: Sequence[str] = ()
+) -> list[tuple[str, str]]:
+    """Return deduplicated ``(enzyme, role)`` CYP450 pairs from RxClass MOA and FDA M12 table."""
+    roles: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+
+    def _add(enzyme: str, role: str) -> None:
+        key = (enzyme, role)
+        if key not in seen:
+            seen.add(key)
+            roles.append(key)
+
+    for cls_name in drug_classes:
+        for match in _CYP_CLASS_RE.finditer(str(cls_name)):
+            iso = match.group(1).upper()
+            enzyme = "CYP3A4" if iso in {"3A", "3A5"} else f"CYP{iso}"
+            _add(enzyme, match.group(2).lower())
+
+    ing_set = {" ".join(str(i).lower().split()) for i in ingredients if i}
+    for (enzyme, role), members in _CYP_ROLE_DRUGS.items():
+        if ing_set & members:
+            _add(enzyme, role)
+    return roles
+
+
+def cyp_role_patterns(enzyme: str, role: str) -> tuple[re.Pattern[str], ...]:
+    """Compile FDA SPL label regexes for a ``(CYP*, inhibitor|inducer|substrate)`` role."""
+    iso = enzyme[3:] if enzyme.upper().startswith("CYP") else enzyme
+    if iso.upper() == "3A4":
+        enz = r"(?:cyp\s*3a(?:4(?:/5)?)?|cytochrome\s+p450\s+3a(?:4(?:/5)?)?)"
+    else:
+        esc = re.escape(iso)
+        enz = rf"(?:cyp\s*{esc}|cytochrome\s+p450\s+{esc})"
+
+    if role == "inhibitor":
+        raw = (
+            rf"(?<![a-z0-9]){enz}(?:\s+(?:iso)?enzymes?)?\s+inhibitors?(?![a-z0-9])",
+            rf"(?<![a-z0-9])inhibitors?(?:\s+(?:and|or)\s+inducers?)?\s+of\s+{enz}(?![a-z0-9])",
+        )
+    elif role == "inducer":
+        raw = (
+            rf"(?<![a-z0-9]){enz}(?:\s+(?:iso)?enzymes?)?\s+inducers?(?![a-z0-9])",
+            rf"(?<![a-z0-9])inducers?(?:\s+(?:and|or)\s+inhibitors?)?\s+of\s+{enz}(?![a-z0-9])",
+        )
+    else:
+        raw = (
+            rf"(?<![a-z0-9]){enz}\s+substrates?(?![a-z0-9])",
+            rf"(?<![a-z0-9])substrates?\s+of\s+{enz}(?![a-z0-9])",
+            rf"(?<![a-z0-9])metabolized\s+(?:(?:primarily|predominantly|mainly|extensively|largely)\s+)?by\s+{enz}(?![a-z0-9])",
+        )
+    return tuple(re.compile(p, re.IGNORECASE) for p in raw)

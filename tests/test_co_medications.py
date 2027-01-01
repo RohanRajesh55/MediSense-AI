@@ -101,3 +101,136 @@ async def test_serotonergic_pair_and_no_false_mentions_for_unrelated_drugs() -> 
 
     single = await _brief(["warfarin"])
     assert single.drug_safety_reports[0].co_medication_mentions == []
+
+
+def test_cyp450_enzyme_matching_and_self_role_suppression() -> None:
+    from medisense.safety.co_medications import find_co_medication_mentions
+    from medisense.schemas import FDADrugSafetyReport, NormalizedDrug
+
+    def _rep(
+        name: str, classes: list[str] | None = None, atc: list[str] | None = None
+    ) -> FDADrugSafetyReport:
+        kwargs = {
+            "query": name,
+            "normalized": NormalizedDrug(
+                query=name, rxcui="1", canonical_name=name, ingredient_name=name, match_type="exact"
+            ),
+            "drug_classes": classes or [],
+        }
+        if atc is not None:
+            kwargs["atc_codes"] = atc
+        return FDADrugSafetyReport(**kwargs)
+
+    # 1. Dynamic RxClass FDASPL CYP2C19 MOA tag matches clopidogrel's label warning
+    [clop_m, omep_m] = find_co_medication_mentions(
+        [
+            _rep("clopidogrel"),
+            _rep("omeprazole", ["Proton Pump Inhibitor", "Cytochrome P450 2C19 Inhibitors"]),
+        ],
+        [
+            {
+                "drug_interactions": (
+                    "Avoid concomitant use of clopidogrel with strong or moderate "
+                    "CYP2C19 inhibitors."
+                ),
+                "contraindications": "",
+            },
+            {"drug_interactions": "", "contraindications": ""},
+        ],
+    )
+    assert len(clop_m) == 1
+    assert clop_m[0].match_type == "enzyme"
+    assert clop_m[0].matched_term == "CYP2C19 inhibitor"
+    assert clop_m[0].mentioned_drug == "omeprazole"
+    assert omep_m == []
+
+    # 2. Bidirectional FDA M12 CYP2D6 inhibitor <-> substrate (tramadol + fluoxetine)
+    [tram_m, flu_m] = find_co_medication_mentions(
+        [_rep("tramadol"), _rep("fluoxetine", ["Serotonin Reuptake Inhibitor"])],
+        [
+            {
+                "drug_interactions": (
+                    "The concomitant use of tramadol and CYP2D6 inhibitors may reduce "
+                    "analgesic efficacy."
+                ),
+                "contraindications": "",
+            },
+            {
+                "drug_interactions": (
+                    "Drugs metabolized by CYP2D6: Fluoxetine is a potent inhibitor of CYP2D6."
+                ),
+                "contraindications": "",
+            },
+        ],
+    )
+    assert [(m.match_type, m.matched_term, m.mentioned_drug) for m in tram_m] == [
+        ("enzyme", "CYP2D6 inhibitor", "fluoxetine")
+    ]
+    assert [(m.match_type, m.matched_term, m.mentioned_drug) for m in flu_m] == [
+        ("enzyme", "CYP2D6 substrate", "tramadol")
+    ]
+
+    # 3. Inducer matching: warfarin + rifampin ("inhibitors and inducers of CYP2C9")
+    [warf_m, _] = find_co_medication_mentions(
+        [_rep("warfarin"), _rep("rifampin")],
+        [
+            {
+                "drug_interactions": (
+                    "Concomitant use of inhibitors and inducers of CYP2C9, 1A2, or 3A4 "
+                    "can alter warfarin exposure."
+                ),
+                "contraindications": "",
+            },
+            {"drug_interactions": "", "contraindications": ""},
+        ],
+    )
+    assert [(m.match_type, m.matched_term) for m in warf_m] == [("enzyme", "CYP2C9 inducer")]
+
+    # 4. Self-role suppression: two CYP3A4 substrates or two CYP2D6 inhibitors do not false-trigger
+    [simv_m, atorv_m] = find_co_medication_mentions(
+        [_rep("simvastatin"), _rep("atorvastatin")],
+        [
+            {"drug_interactions": "Simvastatin is a substrate of CYP3A4.", "contraindications": ""},
+            {"drug_interactions": "Atorvastatin is a CYP3A4 substrate.", "contraindications": ""},
+        ],
+    )
+    assert simv_m == [] and atorv_m == []
+
+    [flu2_m, parox_m] = find_co_medication_mentions(
+        [_rep("fluoxetine"), _rep("paroxetine")],
+        [
+            {
+                "drug_interactions": "Fluoxetine is a potent inhibitor of CYP2D6.",
+                "contraindications": "",
+            },
+            {
+                "drug_interactions": "Paroxetine is a strong CYP2D6 inhibitor.",
+                "contraindications": "",
+            },
+        ],
+    )
+    assert flu2_m == [] and parox_m == []
+
+    # 5. Live FDASPL EPC "Serotonin Reuptake Inhibitor" (without "Selective") matches SSRI warnings
+    [ibu_m, _] = find_co_medication_mentions(
+        [_rep("ibuprofen"), _rep("fluoxetine", ["Serotonin Reuptake Inhibitor"])],
+        [
+            {
+                "drug_interactions": "Concomitant use of SSRIs increases GI bleeding risk.",
+                "contraindications": "",
+            },
+            {"drug_interactions": "", "contraindications": ""},
+        ],
+    )
+    assert [(m.match_type, m.matched_term) for m in ibu_m] == [("class", "ssris")]
+
+    # 6. Enzyme clinician question formatting in MediSenseService
+    from medisense.service import _build_clinician_questions
+
+    tram_report = _rep("tramadol")
+    tram_report.co_medication_mentions = tram_m
+    questions = _build_clinician_questions([], [tram_report], is_emergency=False)
+    assert any(
+        "CYP450 metabolic enzyme role 'CYP2D6 inhibitor'" in q and "fluoxetine" in q
+        for q in questions
+    )

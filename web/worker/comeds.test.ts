@@ -102,4 +102,56 @@ const [a, b] = findCoMedicationMentions(
 );
 assert.equal(a.length + b.length, 0);
 
+// 4. CYP450 metabolic enzyme matching (dynamic RxClass FDASPL MOA + FDA M12 curated roles).
+const [clopEnz, omepEnz] = findCoMedicationMentions(
+  [
+    report("clopidogrel"),
+    {
+      ...report("omeprazole"),
+      drug_classes: ["Proton Pump Inhibitor", "Cytochrome P450 2C19 Inhibitors"],
+    },
+  ],
+  [
+    {
+      drug_interactions:
+        "Avoid concomitant use of clopidogrel with strong or moderate CYP2C19 inhibitors.",
+      contraindications: "",
+    },
+    { drug_interactions: "", contraindications: "" },
+  ],
+);
+assert.equal(clopEnz.length, 1);
+assert.equal(clopEnz[0].match_type, "enzyme");
+assert.equal(clopEnz[0].matched_term, "CYP2C19 inhibitor");
+assert.equal(omepEnz.length, 0);
+
+const [tramEnz, fluEnz] = findCoMedicationMentions(
+  [report("tramadol"), { ...report("fluoxetine"), drug_classes: ["Serotonin Reuptake Inhibitor"] }],
+  [
+    {
+      drug_interactions:
+        "The concomitant use of tramadol and CYP2D6 inhibitors may reduce analgesic efficacy.",
+      contraindications: "",
+    },
+    {
+      drug_interactions: "Drugs metabolized by CYP2D6: Fluoxetine is a potent inhibitor of CYP2D6.",
+      contraindications: "",
+    },
+  ],
+);
+assert.equal(tramEnz[0]?.match_type, "enzyme");
+assert.equal(tramEnz[0]?.matched_term, "CYP2D6 inhibitor");
+assert.equal(fluEnz[0]?.match_type, "enzyme");
+assert.equal(fluEnz[0]?.matched_term, "CYP2D6 substrate");
+
+// 5. Same enzyme role never false-triggers on self-descriptions.
+const [simvSelf, atorvSelf] = findCoMedicationMentions(
+  [report("simvastatin"), report("atorvastatin")],
+  [
+    { drug_interactions: "Simvastatin is a substrate of CYP3A4.", contraindications: "" },
+    { drug_interactions: "Atorvastatin is a CYP3A4 substrate.", contraindications: "" },
+  ],
+);
+assert.equal(simvSelf.length + atorvSelf.length, 0);
+
 console.log("TS Worker co-medication label cross-check passed");

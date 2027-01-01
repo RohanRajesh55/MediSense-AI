@@ -92,7 +92,7 @@ export interface CoMedicationMention {
   matched_term: string;
   section: "drug_interactions" | "contraindications";
   excerpt: string;
-  match_type?: "direct" | "class";
+  match_type?: "direct" | "class" | "enzyme";
 }
 
 export interface FDADrugSafetyReport {
@@ -115,6 +115,7 @@ export interface FDADrugSafetyReport {
   notes: string | null;
   co_medication_mentions?: CoMedicationMention[];
   drug_classes?: string[];
+  atc_codes?: string[];
   pgx_guidance?: PharmacogenomicGuidance[];
   recalls?: FDARecallNotice[];
   shortages?: FDAShortageNotice[];

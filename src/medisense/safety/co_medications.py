@@ -8,7 +8,13 @@ from __future__ import annotations
 
 import re
 
-from medisense.connectors.text_utils import LABEL_SECTIONS, expand_class_terms, split_ingredients
+from medisense.connectors.text_utils import (
+    LABEL_SECTIONS,
+    cyp_role_patterns,
+    expand_class_terms,
+    extract_cyp_roles,
+    split_ingredients,
+)
 from medisense.schemas import CoMedicationMention, FDADrugSafetyReport
 
 MAX_EXCERPT_CHARS = 1200
@@ -60,11 +66,13 @@ def find_co_medication_mentions(
     """
     texts = sections if sections is not None else [r._label_sections for r in reports]
     terms = [_drug_terms(r) for r in reports]
-    class_terms = [expand_class_terms(r.drug_classes) for r in reports]
+    class_terms = [expand_class_terms(r.drug_classes, r.atc_codes) for r in reports]
+    cyp_roles = [extract_cyp_roles(terms[idx], r.drug_classes) for idx, r in enumerate(reports)]
     results: list[list[CoMedicationMention]] = []
     for i, report in enumerate(reports):
         own = set(terms[i])
         own_classes = set(class_terms[i])
+        own_cyp = set(cyp_roles[i])
         found: list[CoMedicationMention] = []
         for j, other in enumerate(reports):
             if i == j:
@@ -88,6 +96,20 @@ def find_co_medication_mentions(
                         pattern = _word_pattern(cterm)
                         if pattern.search(text):
                             hit = (cterm, _excerpt_around(text, pattern), "class")
+                            break
+                if hit is None:
+                    for enzyme, role in cyp_roles[j]:
+                        if (enzyme, role) in own_cyp:
+                            continue  # skip same enzyme role to avoid self-description triggers
+                        for pattern in cyp_role_patterns(enzyme, role):
+                            if pattern.search(text):
+                                hit = (
+                                    f"{enzyme} {role}",
+                                    _excerpt_around(text, pattern),
+                                    "enzyme",
+                                )
+                                break
+                        if hit is not None:
                             break
                 if hit:
                     found.append(

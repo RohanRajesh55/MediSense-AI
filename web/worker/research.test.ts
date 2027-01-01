@@ -83,6 +83,33 @@ globalThis.fetch = async (input: RequestInfo | URL) => {
     return Response.json({ properties: { rxcui: cid, name, tty: "IN" } });
   }
   if (p.endsWith("/rxclass/class/byRxcui.json")) {
+    if (q.get("relaSource") === "ATC") {
+      if (q.get("rxcui") === "5640") {
+        return Response.json({
+          rxclassDrugInfoList: {
+            rxclassDrugInfo: [
+              {
+                minConcept: { tty: "MIN" },
+                rxclassMinConceptItem: {
+                  classId: "N02AJ",
+                  className: "Opioids in combination",
+                  classType: "ATC1-4",
+                },
+              },
+              {
+                minConcept: { tty: "IN" },
+                rxclassMinConceptItem: {
+                  classId: "M01AE",
+                  className: "Propionic acid derivatives",
+                  classType: "ATC1-4",
+                },
+              },
+            ],
+          },
+        });
+      }
+      return Response.json({ rxclassDrugInfoList: {} });
+    }
     if (q.get("rxcui") === "5640") {
       return Response.json({
         rxclassDrugInfoList: {
@@ -209,6 +236,7 @@ try {
 const [ibu, warf] = payload.drug_safety_reports;
 assert.ok(ibu.symptom_label_matches.some((m) => m.includes("heartburn [via dyspepsia]")));
 assert.ok(ibu.drug_classes?.includes("Nonsteroidal Anti-inflammatory Drug [EPC]"));
+assert.deepEqual(ibu.atc_codes, ["M01AE (Propionic acid derivatives)"]);
 assert.equal(ibu.faers_top_reactions[0].is_disproportionality_signal, true);
 assert.ok((ibu.faers_top_reactions[0].prr ?? 0) > 2);
 assert.ok(
@@ -235,9 +263,21 @@ const panelHtml = renderToStaticMarkup(
       {
         ...ibu,
         drug_classes: ["Nonsteroidal <script>alert(1)</script>"],
+        atc_codes: ["M01AE (Propionic <script>alert(2)</script>)"],
       },
       {
         ...warf,
+        co_medication_mentions: [
+          ...(warf.co_medication_mentions ?? []),
+          {
+            label_drug: "warfarin",
+            mentioned_drug: "fluconazole",
+            matched_term: "CYP2C9 inhibitor",
+            section: "drug_interactions",
+            excerpt: "Inhibitors of CYP2C9 increase warfarin INR.",
+            match_type: "enzyme",
+          },
+        ],
         pgx_guidance: [
           {
             gene: "CYP2C9<script>",
@@ -254,6 +294,8 @@ const panelHtml = renderToStaticMarkup(
 assert.ok(panelHtml.includes("<svg"));
 assert.ok(panelHtml.includes("Signal"));
 assert.ok(panelHtml.includes("CYP2C9"));
+assert.ok(panelHtml.includes("WHO ATC Classes:"));
+assert.ok(panelHtml.includes("CYP450 role"));
 assert.ok(!panelHtml.includes("<script>"), "no raw script tag in SVG/PGx/classes UI");
 assert.ok(panelHtml.includes("Read more"), "long label sentences expose interactive Read more toggle");
 assert.ok(panelHtml.includes("Show 2 more points"), "extra sentences expose Show more points toggle");
