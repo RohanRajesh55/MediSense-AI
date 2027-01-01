@@ -61,10 +61,16 @@ def test_expand_class_terms_extracts_clinical_aliases() -> None:
     )
     assert "nsaid" in terms
     assert "nsaids" in terms
-    # Live RxClass FDASPL omits "Selective" in SSRI EPCs and returns CYP MOA tags.
-    ssri_terms = expand_class_terms(["Serotonin Reuptake Inhibitor"])
-    assert "ssri" in ssri_terms and "ssris" in ssri_terms
-    assert "ssri" in expand_class_terms([], ["N06AB (Selective serotonin reuptake inhibitors)"])
+    # Live RxClass FDASPL EPC "Serotonin Reuptake Inhibitor" (N0000175696) includes SARIs
+    # (trazodone, nefazodone), so only "Selective Serotonin Reuptake Inhibitor" maps to SSRIs.
+    sri_terms = expand_class_terms(["Serotonin Reuptake Inhibitor"])
+    assert "serotonergic" in sri_terms
+    assert "ssri" not in sri_terms and "ssris" not in sri_terms
+    ssri_atc_terms = expand_class_terms(
+        ["Serotonin Reuptake Inhibitor"],
+        ["N06AB (Selective serotonin reuptake inhibitors)"],
+    )
+    assert "ssri" in ssri_atc_terms and "ssris" in ssri_atc_terms
     assert "cytochrome p450 2c19 inhibitors" not in expand_class_terms(
         ["Cytochrome P450 2C19 Inhibitors"]
     )

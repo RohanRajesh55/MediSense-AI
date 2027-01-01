@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
-import { cleanLabelText, findCoMedicationMentions, type LabelSections } from "./connectors.ts";
+import {
+  cleanLabelText,
+  expandClassTerms,
+  extractCypRoles,
+  findCoMedicationMentions,
+  type LabelSections,
+} from "./connectors.ts";
 import type { FDADrugSafetyReport } from "./types.ts";
 
 function report(name: string, brands: string[] = [], ingredient = name): FDADrugSafetyReport {
@@ -102,7 +108,7 @@ const [a, b] = findCoMedicationMentions(
 );
 assert.equal(a.length + b.length, 0);
 
-// 4. CYP450 metabolic enzyme matching (dynamic RxClass FDASPL MOA + FDA M12 curated roles).
+// 4. CYP450 metabolic enzyme matching (dynamic RxClass FDASPL MOA + curated FDA roles).
 const [clopEnz, omepEnz] = findCoMedicationMentions(
   [
     report("clopidogrel"),
@@ -153,5 +159,35 @@ const [simvSelf, atorvSelf] = findCoMedicationMentions(
   ],
 );
 assert.equal(simvSelf.length + atorvSelf.length, 0);
+
+// 6. Cyclosporine is a CYP3A4 inhibitor + substrate; nirmatrelvir is not an inhibitor.
+const cycRoles = extractCypRoles(["cyclosporine"]);
+assert.ok(cycRoles.some(([e, r]) => e === "CYP3A4" && r === "inhibitor"));
+assert.ok(cycRoles.some(([e, r]) => e === "CYP3A4" && r === "substrate"));
+assert.ok(!extractCypRoles(["nirmatrelvir"]).some(([e, r]) => e === "CYP3A4" && r === "inhibitor"));
+assert.ok(extractCypRoles(["ritonavir"]).some(([e, r]) => e === "CYP3A4" && r === "inhibitor"));
+const [simvCyc] = findCoMedicationMentions(
+  [report("simvastatin"), report("cyclosporine")],
+  [
+    {
+      drug_interactions: "Simvastatin is a substrate of CYP3A4. Avoid strong CYP3A4 inhibitors.",
+      contraindications: "",
+    },
+    { drug_interactions: "", contraindications: "" },
+  ],
+);
+assert.equal(simvCyc.length, 1);
+assert.equal(simvCyc[0]?.match_type, "enzyme");
+assert.equal(simvCyc[0]?.matched_term, "CYP3A4 inhibitor");
+
+// 7. Split SSRI alias: bare FDASPL SRI maps to serotonergic only; ATC N06AB maps to SSRIs.
+const sriTerms = expandClassTerms(["Serotonin Reuptake Inhibitor"]);
+assert.ok(sriTerms.includes("serotonergic"));
+assert.ok(!sriTerms.includes("ssri") && !sriTerms.includes("ssris"));
+const ssriTerms = expandClassTerms(
+  ["Serotonin Reuptake Inhibitor"],
+  ["N06AB (Selective serotonin reuptake inhibitors)"],
+);
+assert.ok(ssriTerms.includes("ssri") && ssriTerms.includes("ssris"));
 
 console.log("TS Worker co-medication label cross-check passed");

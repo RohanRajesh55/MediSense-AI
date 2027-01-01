@@ -144,7 +144,7 @@ def test_cyp450_enzyme_matching_and_self_role_suppression() -> None:
     assert clop_m[0].mentioned_drug == "omeprazole"
     assert omep_m == []
 
-    # 2. Bidirectional FDA M12 CYP2D6 inhibitor <-> substrate (tramadol + fluoxetine)
+    # 2. Bidirectional CYP2D6 inhibitor <-> substrate (tramadol + fluoxetine)
     [tram_m, flu_m] = find_co_medication_mentions(
         [_rep("tramadol"), _rep("fluoxetine", ["Serotonin Reuptake Inhibitor"])],
         [
@@ -211,9 +211,17 @@ def test_cyp450_enzyme_matching_and_self_role_suppression() -> None:
     )
     assert flu2_m == [] and parox_m == []
 
-    # 5. Live FDASPL EPC "Serotonin Reuptake Inhibitor" (without "Selective") matches SSRI warnings
-    [ibu_m, _] = find_co_medication_mentions(
-        [_rep("ibuprofen"), _rep("fluoxetine", ["Serotonin Reuptake Inhibitor"])],
+    # 5. Split SSRI alias: ATC N06AB matches SSRI warnings; bare FDASPL SRI (e.g., trazodone)
+    # matches serotonergic warnings without mislabeling SARIs as SSRIs.
+    [ibu_flu_m, _] = find_co_medication_mentions(
+        [
+            _rep("ibuprofen"),
+            _rep(
+                "fluoxetine",
+                ["Serotonin Reuptake Inhibitor"],
+                ["N06AB (Selective serotonin reuptake inhibitors)"],
+            ),
+        ],
         [
             {
                 "drug_interactions": "Concomitant use of SSRIs increases GI bleeding risk.",
@@ -222,9 +230,71 @@ def test_cyp450_enzyme_matching_and_self_role_suppression() -> None:
             {"drug_interactions": "", "contraindications": ""},
         ],
     )
-    assert [(m.match_type, m.matched_term) for m in ibu_m] == [("class", "ssris")]
+    assert [(m.match_type, m.matched_term) for m in ibu_flu_m] == [("class", "ssris")]
 
-    # 6. Enzyme clinician question formatting in MediSenseService
+    [ibu_traz_m, _] = find_co_medication_mentions(
+        [
+            _rep("ibuprofen"),
+            _rep(
+                "trazodone",
+                ["Serotonin Reuptake Inhibitor"],
+                ["N06AX (Other antidepressants)"],
+            ),
+        ],
+        [
+            {
+                "drug_interactions": "Concomitant use of SSRIs increases GI bleeding risk.",
+                "contraindications": "",
+            },
+            {"drug_interactions": "", "contraindications": ""},
+        ],
+    )
+    assert ibu_traz_m == []
+
+    [tram_traz_m, _] = find_co_medication_mentions(
+        [
+            _rep("tramadol"),
+            _rep(
+                "trazodone",
+                ["Serotonin Reuptake Inhibitor"],
+                ["N06AX (Other antidepressants)"],
+            ),
+        ],
+        [
+            {
+                "drug_interactions": "Serotonergic drugs increase the risk of serotonin syndrome.",
+                "contraindications": "",
+            },
+            {"drug_interactions": "", "contraindications": ""},
+        ],
+    )
+    assert [(m.match_type, m.matched_term) for m in tram_traz_m] == [("class", "serotonergic")]
+
+    # 6. Cyclosporine is a CYP3A4 inhibitor (weak) and substrate; nirmatrelvir is not an inhibitor.
+    from medisense.connectors.text_utils import extract_cyp_roles
+
+    assert ("CYP3A4", "inhibitor") in extract_cyp_roles(["cyclosporine"])
+    assert ("CYP3A4", "substrate") in extract_cyp_roles(["cyclosporine"])
+    assert ("CYP3A4", "inhibitor") not in extract_cyp_roles(["nirmatrelvir"])
+    assert ("CYP3A4", "inhibitor") in extract_cyp_roles(["ritonavir"])
+
+    [simv_cyc_m, _] = find_co_medication_mentions(
+        [_rep("simvastatin"), _rep("cyclosporine")],
+        [
+            {
+                "drug_interactions": (
+                    "Simvastatin is a substrate of CYP3A4. Avoid strong CYP3A4 inhibitors."
+                ),
+                "contraindications": "",
+            },
+            {"drug_interactions": "", "contraindications": ""},
+        ],
+    )
+    assert [(m.match_type, m.matched_term, m.mentioned_drug) for m in simv_cyc_m] == [
+        ("enzyme", "CYP3A4 inhibitor", "cyclosporine")
+    ]
+
+    # 7. Enzyme clinician question formatting in MediSenseService
     from medisense.service import _build_clinician_questions
 
     tram_report = _rep("tramadol")

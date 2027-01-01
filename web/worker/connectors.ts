@@ -206,7 +206,8 @@ function mentionTerms(r: FDADrugSafetyReport): string[] {
 
 const CLASS_TERM_ALIASES: Array<[string, string[]]> = [
   ["nonsteroidal anti-inflammatory", ["nsaid", "nsaids", "nonsteroidal anti-inflammatory"]],
-  ["serotonin reuptake inhibitor", ["ssri", "ssris", "serotonergic"]],
+  ["selective serotonin reuptake inhibitor", ["ssri", "ssris", "serotonergic"]],
+  ["serotonin reuptake inhibitor", ["serotonergic"]],
   ["serotonin and norepinephrine reuptake inhibitor", ["snri", "snris", "serotonergic"]],
   ["monoamine oxidase inhibitor", ["maoi", "maois", "monoamine oxidase inhibitor"]],
   ["vitamin k antagonist", ["anticoagulant", "anticoagulants", "vitamin k antagonist"]],
@@ -225,6 +226,12 @@ const CYP_CLASS_RE =
   /\b(?:cytochrome\s+p450\s+|cyp\s*)(1a2|2b6|2c8|2c9|2c19|2d6|3a4|3a5|3a)\s+(inhibitor|inducer|substrate)s?\b/gi;
 const ATC_NAME_RE = /^[A-Z]\d{2}[A-Z]{0,2}\d*\s*\((.+)\)$/;
 
+// Curated CYP450 substrates, inhibitors, and inducers primarily drawn from FDA's
+// "Examples of Drugs that Interact with CYP Enzymes and Transporter Systems"
+// (https://www.fda.gov/drugs/drug-interactions-labeling/healthcare-professionals-fdas-examples-drugs-interact-cyp-enzymes-and-transporter-systems,
+// content current as of 05/29/2026). Some entries come from individual FDA
+// prescribing-information labels and NLM RxClass FDASPL rather than a single table.
+// FDA describes its table as a guide and not a comprehensive list.
 const CYP_ROLE_DRUGS: Array<[string, "substrate" | "inhibitor" | "inducer", Set<string>]> = [
   ["CYP1A2", "substrate", new Set(["theophylline", "tizanidine", "clozapine", "duloxetine", "caffeine"])],
   ["CYP1A2", "inhibitor", new Set(["fluvoxamine", "ciprofloxacin"])],
@@ -290,12 +297,12 @@ const CYP_ROLE_DRUGS: Array<[string, "substrate" | "inhibitor" | "inducer", Set<
       "voriconazole",
       "ritonavir",
       "cobicistat",
-      "nirmatrelvir",
       "erythromycin",
       "diltiazem",
       "verapamil",
       "fluconazole",
       "amiodarone",
+      "cyclosporine",
     ]),
   ],
   [

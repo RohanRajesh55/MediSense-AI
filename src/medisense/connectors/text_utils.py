@@ -166,7 +166,8 @@ def classify_pubmed_evidence(pub_types: list[str]) -> tuple[str, bool]:
 
 _CLASS_TERM_ALIASES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("nonsteroidal anti-inflammatory", ("nsaid", "nsaids", "nonsteroidal anti-inflammatory")),
-    ("serotonin reuptake inhibitor", ("ssri", "ssris", "serotonergic")),
+    ("selective serotonin reuptake inhibitor", ("ssri", "ssris", "serotonergic")),
+    ("serotonin reuptake inhibitor", ("serotonergic",)),
     ("serotonin and norepinephrine reuptake inhibitor", ("snri", "snris", "serotonergic")),
     ("monoamine oxidase inhibitor", ("maoi", "maois", "monoamine oxidase inhibitor")),
     ("vitamin k antagonist", ("anticoagulant", "anticoagulants", "vitamin k antagonist")),
@@ -188,7 +189,12 @@ _CYP_CLASS_RE = re.compile(
 )
 _ATC_NAME_RE = re.compile(r"^[A-Z]\d{2}[A-Z]{0,2}\d*\s*\((.+)\)$")
 
-# Curated FDA CDER / ICH M12 clinical index CYP450 substrates, inhibitors, and inducers.
+# Curated CYP450 substrates, inhibitors, and inducers primarily drawn from FDA's
+# "Examples of Drugs that Interact with CYP Enzymes and Transporter Systems"
+# (https://www.fda.gov/drugs/drug-interactions-labeling/healthcare-professionals-fdas-examples-drugs-interact-cyp-enzymes-and-transporter-systems,  # noqa: E501
+# content current as of 05/29/2026). Some entries come from individual FDA
+# prescribing-information labels and NLM RxClass FDASPL rather than a single table.
+# FDA describes its table as a guide and not a comprehensive list.
 _CYP_ROLE_DRUGS: dict[tuple[str, str], frozenset[str]] = {
     ("CYP1A2", "substrate"): frozenset(
         {"theophylline", "tizanidine", "clozapine", "duloxetine", "caffeine"}
@@ -264,12 +270,12 @@ _CYP_ROLE_DRUGS: dict[tuple[str, str], frozenset[str]] = {
             "voriconazole",
             "ritonavir",
             "cobicistat",
-            "nirmatrelvir",
             "erythromycin",
             "diltiazem",
             "verapamil",
             "fluconazole",
             "amiodarone",
+            "cyclosporine",
         }
     ),
     ("CYP3A4", "inducer"): frozenset(
@@ -313,7 +319,7 @@ def expand_class_terms(
 def extract_cyp_roles(
     ingredients: Sequence[str], drug_classes: Sequence[str] = ()
 ) -> list[tuple[str, str]]:
-    """Return deduplicated ``(enzyme, role)`` CYP450 pairs from RxClass MOA and FDA M12 table."""
+    """Return deduplicated ``(enzyme, role)`` CYP450 pairs from RxClass MOA and curated table."""
     roles: list[tuple[str, str]] = []
     seen: set[tuple[str, str]] = set()
 
