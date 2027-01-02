@@ -390,6 +390,11 @@ export function CoMedicationNotice({ report }: { report: FDADrugSafetyReport }) 
                 drug class <span className="font-semibold">{m.matched_term}</span> (includes{" "}
                 <span className="font-semibold">{m.mentioned_drug}</span>)
               </>
+            ) : m.match_type === "enzyme" ? (
+              <>
+                CYP450 role <span className="font-semibold">{m.matched_term}</span> (
+                <span className="font-semibold">{m.mentioned_drug}</span>)
+              </>
             ) : (
               <span className="font-semibold">{m.mentioned_drug}</span>
             )}{" "}
@@ -837,6 +842,11 @@ export function DrugSafetyPanel({
                 {isResearch && (report.drug_classes ?? []).length > 0 && (
                   <p className="mt-1 text-xs text-[#4B5563]">
                     FDA Pharmacologic Classes: {(report.drug_classes ?? []).join(" · ")}
+                  </p>
+                )}
+                {isResearch && (report.atc_codes ?? []).length > 0 && (
+                  <p className="mt-0.5 text-xs text-[#4B5563]">
+                    WHO ATC Classes: {(report.atc_codes ?? []).join(" · ")}
                   </p>
                 )}
               </div>

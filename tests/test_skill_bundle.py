@@ -509,6 +509,29 @@ def test_lite_research_features_parity(monkeypatch) -> None:
     def fake_get(url, params=None, cache=None):
         p = params or {}
         if url.endswith("/rxclass/class/byRxcui.json"):
+            if p.get("relaSource") == "ATC":
+                return {
+                    "rxclassDrugInfoList": {
+                        "rxclassDrugInfo": [
+                            {
+                                "minConcept": {"tty": "MIN"},
+                                "rxclassMinConceptItem": {
+                                    "classId": "N02AJ",
+                                    "className": "Opioids in combination",
+                                    "classType": "ATC1-4",
+                                },
+                            },
+                            {
+                                "minConcept": {"tty": "IN"},
+                                "rxclassMinConceptItem": {
+                                    "classId": "M01AE",
+                                    "className": "Propionic acid derivatives",
+                                    "classType": "ATC1-4",
+                                },
+                            },
+                        ]
+                    }
+                }
             return {
                 "rxclassDrugInfoList": {
                     "rxclassDrugInfo": [
@@ -594,6 +617,7 @@ def test_lite_research_features_parity(monkeypatch) -> None:
     monkeypatch.setattr(lite, "_http_get_text", fake_text)
     report = lite._drug_safety("ibuprofen", ["heartburn"], None)
     assert "Nonsteroidal Anti-inflammatory Drug [EPC]" in report["drug_classes"]
+    assert report["atc_codes"] == ["M01AE (Propionic acid derivatives)"]
     assert report["pgx_guidance"][0]["gene"] == "CYP2C9"
     assert report["faers_top_reactions"][0]["prr"] is not None
     assert report["recalls"][0]["classification"] == "Class II"
