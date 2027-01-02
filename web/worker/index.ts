@@ -28,7 +28,7 @@ const MAX_EVIDENCE_QUERY_TERMS = 4;
 const CSP_POLICY =
   "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'";
 
-function json(data: unknown, status = 200, requestId?: string): Response {
+function responseHeaders(requestId?: string): Record<string, string> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     "X-Content-Type-Options": "nosniff",
@@ -40,7 +40,11 @@ function json(data: unknown, status = 200, requestId?: string): Response {
     "Access-Control-Allow-Headers": "Content-Type",
   };
   if (requestId) headers["X-Request-ID"] = requestId;
-  return new Response(JSON.stringify(data), { status, headers });
+  return headers;
+}
+
+function json(data: unknown, status = 200, requestId?: string): Response {
+  return new Response(JSON.stringify(data), { status, headers: responseHeaders(requestId) });
 }
 
 function errorJson(
@@ -194,7 +198,8 @@ export default {
     const { pathname } = url;
 
     if (request.method === "OPTIONS") {
-      return json(null, 204, requestId);
+      // A 204 must have a null body; Response throws if given a serialized one.
+      return new Response(null, { status: 204, headers: responseHeaders(requestId) });
     }
 
     if (!pathname.startsWith("/api/") && pathname !== "/healthz" && pathname !== "/readyz") {
@@ -207,7 +212,7 @@ export default {
 
     try {
       if (request.method === "GET" && pathname === "/healthz") {
-        return json({ status: "ok", version: "2.1.0" }, 200, requestId);
+        return json({ status: "ok", version: "2.1.1" }, 200, requestId);
       }
 
       if (request.method === "GET" && (pathname === "/readyz" || pathname === "/api/v1/health")) {
@@ -218,14 +223,14 @@ export default {
           return json(
             {
               status: "ok",
-              version: "2.1.0",
+              version: "2.1.1",
               cache: { active_entries: Number(cacheCount?.cnt ?? 0) },
             },
             200,
             requestId,
           );
         } catch {
-          return json({ status: "ok", version: "2.1.0", cache: { active_entries: 0 } }, 200, requestId);
+          return json({ status: "ok", version: "2.1.1", cache: { active_entries: 0 } }, 200, requestId);
         }
       }
 

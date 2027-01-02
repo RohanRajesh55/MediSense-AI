@@ -10,6 +10,7 @@ interface Vignette {
   context?: string;
   expected_acuity?: string;
   expected_emergency?: boolean;
+  expected_rule_ids?: string[];
   text?: string;
   registry?: string[];
   expected_passed?: boolean;
@@ -25,6 +26,9 @@ for (const c of vignettes) {
     const res = screenRedFlags(c.symptoms ?? [], c.context ?? "");
     assert.equal(res.acuity, c.expected_acuity, c.id);
     assert.equal(res.is_emergency, c.expected_emergency, c.id);
+    if (c.expected_rule_ids) {
+      assert.deepEqual(res.matches.map(m => m.rule_id).sort(), [...c.expected_rule_ids].sort(), c.id);
+    }
     checked++;
   } else if (c.suite === "citation_grounding") {
     const chk = verifyCitations(c.text ?? "", c.registry ?? [], true);

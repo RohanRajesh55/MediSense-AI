@@ -93,6 +93,18 @@ try {
   assert.equal(ok.status, 200);
   assert.equal(((await ok.json()) as { acuity: string }).acuity, "EMERGENCY");
 
+  // CORS preflight must succeed so browsers on other origins can call the API.
+  const preflight = await worker.fetch(
+    new Request("https://example.test/api/v1/red-flags", {
+      method: "OPTIONS",
+      headers: { Origin: "https://other.test", "Access-Control-Request-Method": "POST" },
+    }),
+    env,
+  );
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("Access-Control-Allow-Origin"), "*");
+  assert.match(preflight.headers.get("Access-Control-Allow-Headers") ?? "", /Content-Type/);
+
   // Field-level validation keeps its existing 422 contract.
   const invalidField = await worker.fetch(
     new Request("https://example.test/api/v1/red-flags", {

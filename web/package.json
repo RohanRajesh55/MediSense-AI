@@ -1,7 +1,7 @@
 {
   "name": "medisense-web",
   "private": true,
-  "version": "2.1.0",
+  "version": "2.1.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -19,12 +19,12 @@
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.0.0",
     "@tailwindcss/vite": "^4.1.0",
-    "@types/react": "^19.1.0",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.1.0",
-    "@vitejs/plugin-react": "^6.3.1",
+    "@vitejs/plugin-react": "^6.4.0",
     "esbuild": "^0.28.2",
     "tailwindcss": "^4.1.0",
-    "typescript": "^7.0.2",
-    "wrangler": "^4.0.0"
+    "typescript": "^7.1.2",
+    "wrangler": "^4.177.0"
   }
 }
