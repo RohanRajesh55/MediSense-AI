@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from medisense.safety.red_flags import screen_red_flags  # noqa: E402
 
 CUES = (
-    "ماعنديش", "ma 3indich", "ma3indish", "ليس عندي", "لا أعاني من", "ليس لدي",
+    "ماعنديش", "ma 3indich", "ma3indish", "ليس عندي", "لا أعاني من", "ليس لدي", "ma 3indi",
 )
 TERMS = (
     ("chest pain", "RF-ACS-01"),

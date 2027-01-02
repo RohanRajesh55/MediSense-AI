@@ -45,7 +45,7 @@ _MSA_EXACT_DENIAL = re.compile(
 # Retain the original spaced suffixless script form and Latin variant for
 # shared Arabic usage; they are not uniquely Moroccan Darija.
 _SHARED_ARABIC_EXACT_DENIAL = re.compile(
-    r"^\s*(?:ma\s*3andi|ما\s+عندي)\s+$", re.IGNORECASE
+    r"^\s*(?:ma\s*3[ai]ndi|ما\s+عندي)\s+$", re.IGNORECASE
 )
 _ARABIC_EXACT_DENIALS = (
     _DARIJA_EXACT_DENIAL,

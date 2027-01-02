@@ -61,7 +61,7 @@ const MSA_EXACT_DENIAL = new RegExp(
   "iu",
 );
 const SHARED_ARABIC_EXACT_DENIAL = new RegExp(
-  String.raw`^\s*(?:ma\s*3andi|ما\s+عندي)\s+$`,
+  String.raw`^\s*(?:ma\s*3[ai]ndi|ما\s+عندي)\s+$`,
   "iu",
 );
 const ARABIC_EXACT_DENIALS = [
