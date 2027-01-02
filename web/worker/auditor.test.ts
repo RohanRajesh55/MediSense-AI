@@ -216,6 +216,7 @@ globalThis.fetch = async (input: RequestInfo | URL) => {
       },
     });
   }
+  if (p === "/works/10.1000/upstream.error") return new Response("{}", { status: 400 });
   return new Response("{}", { status: 404 });
 };
 
@@ -266,6 +267,21 @@ try {
   );
   assert.equal(passAuditRes.status, 200);
   assert.equal(((await passAuditRes.json()) as CitationAuditResult).passed, true);
+
+  // 3a. A citation whose lookup failed is unchecked, so the audit must not pass
+  const errorAuditRes = await worker.fetch(
+    new Request("https://example.test/api/v1/audit-citations", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text: "PMID:38241775, 10.1000/upstream.error. For educational purposes only; not medical advice.",
+      }),
+    }),
+    env,
+  );
+  const errorJson = (await errorAuditRes.json()) as CitationAuditResult;
+  assert.deepEqual(errorJson.entries.map((e) => e.status).sort(), ["ERROR", "VERIFIED"]);
+  assert.equal(errorJson.passed, false);
 
   // 3b. Frankenstein mismatch detector (BibTeX wrong author/year/title + OpenAlex citation count)
   const mismatchRes = await worker.fetch(

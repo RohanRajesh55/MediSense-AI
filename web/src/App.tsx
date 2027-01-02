@@ -1550,7 +1550,7 @@ export function App() {
                         ? "No PMID, NCT, or DOI identifiers detected in text"
                         : auditOut.passed
                           ? `VERIFIED — ${auditOut.verified_count}/${auditOut.total_found} citations aligned & verified`
-                          : `FLAGGED — ${auditOut.not_found_count} not found · ${auditOut.retracted_count} retracted · ${auditOut.mismatch_count ?? 0} mismatch suspected · ${auditOut.verified_count} verified`}
+                          : `FLAGGED — ${auditOut.not_found_count} not found · ${auditOut.retracted_count} retracted · ${auditOut.mismatch_count ?? 0} mismatch suspected · ${auditOut.entries.filter((e) => e.status === "ERROR").length} could not be checked · ${auditOut.verified_count} verified`}
                     </span>
                     <span className="text-xs font-medium">
                       Disclaimer present: {auditOut.has_disclaimer ? "Yes" : "No"}

@@ -51,9 +51,63 @@ const ASSERTION_BREAK = wordRegex(
 );
 
 // Post-posed negation (Hindi-English / Hinglish): "chest pain nahi hai", "chest pain bilkul nahin".
+// Fillers may not cross "hai"/"aur", so "chest pain hai neend nahi" keeps the chest pain.
 const POST_NEGATION = new RegExp(
-  String.raw`^\s*(?:[^\s]+\s+){0,2}?(?:nahi|nahin|nahee|nhi|nai)${WB_END}`,
+  String.raw`^\s*(?:(?!(?:aur|and|&|hai|hain|par)\s)[^\s]+\s+){0,2}?(?:nahi|nahin|nahee|nhi|nai)${WB_END}`,
   "iu",
+);
+
+// Cues whose scope spans an "and" list ("denies chest pain and dyspnea", family history).
+const BROAD_CUE = new RegExp(
+  String.raw`^(?:denies|denied|niega|negative|absence|free|(?:my\s+)?(?:father|mother|parent|brother|sister|sibling|family))${WB_END}`,
+  "iu",
+);
+const SCOPE_PUNCT = /[!?:–—]|\s-\s/;
+const EDGE_PUNCT = /^[()[\]"'*-]+|[()[\]"*-]+$/g;
+// Words that start a new statement or make the negated object something other than a symptom
+// ("no relief from chest pain", "not sure if it is chest pain", "father had an MI and now i ...").
+const SCOPE_ENDERS = new Set(
+  (
+    "i i'm im i've ive i'd my me what what's whats why how if whether because idea clue sure " +
+    "know relief improvement feel feels feeling is are was were"
+  ).split(" "),
+);
+// Time/addition words that restart an assertion when they directly precede the symptom.
+const TIME_RESTARTS = new Set(
+  (
+    "now currently today tonight presently since then also still yet"
+  ).split(" "),
+);
+// "no appetite and chest pain" affirms the chest pain; "no fever or chest pain" does not.
+const AND_WORDS = new Set(
+  (
+    "and & + plus y e et aur"
+  ).split(" "),
+);
+const OR_WORDS = new Set(
+  (
+    "or nor ni o u ou"
+  ).split(" "),
+);
+// Only these may sit between a determiner-like cue (no/without/sin/pas) and the symptom.
+const NO_MODIFIERS = new Set(
+  (
+    "a an the any some of more further new recent current longer having taking using on sudden " +
+    "onset severe mild moderate acute chronic significant serious major minor active associated " +
+    "obvious noticeable visible unusual persistent constant ongoing intermittent occasional " +
+    "frequent repeated recurrent worsening increasing radiating crushing sharp dull burning " +
+    "stabbing squeezing pleuritic exertional central left right sided left-sided right-sided " +
+    "upper lower sign signs symptom symptoms evidence history complaint complaints episode " +
+    "episodes prior previous past known real unexplained spontaneous other such black dark " +
+    "bloody tarry high de del d' du des la le les el los las un una une ningún ningun ninguna " +
+    "algún alguna"
+  ).split(" "),
+);
+// "not severe chest pain" still reports chest pain, so "not" allows far fewer words.
+const NOT_MODIFIERS = new Set(
+  (
+    "a an the any having taking using on currently"
+  ).split(" "),
 );
 
 const SENTENCE_SPLIT = /[.;!?\n]/;
@@ -454,6 +508,32 @@ function normalizePhrase(text: string): string {
   return text.replace(/_/g, " ").trim().toLowerCase().replace(/\s+/g, " ");
 }
 
+/**
+ * True if `cue` negates a symptom that follows after the words in `gap`. Ambiguous wording is
+ * treated as not negated, because missing an emergency is worse than raising a false alarm.
+ */
+function negationCovers(cue: string, rawGap: string): boolean {
+  const gap = rawGap.replace(/^[ :]+/, "").replace(/’/g, "'").replace(/\//g, " or ");
+  if (ASSERTION_BREAK.test(gap) || SCOPE_PUNCT.test(gap)) return false;
+  const words = gap
+    .toLowerCase()
+    .split(/\s+/)
+    .map((w) => w.replace(EDGE_PUNCT, ""))
+    .filter(Boolean);
+  if (words.some((w) => SCOPE_ENDERS.has(w))) return false;
+  const broad = BROAD_CUE.test(cue);
+  if (!broad && words.some((w) => AND_WORDS.has(w))) return false;
+  // Only the words after the last list separator sit directly in front of the symptom.
+  let start = 0;
+  words.forEach((w, i) => {
+    if (OR_WORDS.has(w) || AND_WORDS.has(w)) start = i + 1;
+  });
+  const nearest = words.slice(start);
+  if (broad) return !nearest.some((w) => TIME_RESTARTS.has(w));
+  const allowed = cue.toLowerCase().startsWith("not") ? NOT_MODIFIERS : NO_MODIFIERS;
+  return nearest.every((w) => allowed.has(w));
+}
+
 function termPresentUnnegated(text: string, term: string): boolean {
   const pattern = new RegExp(`(?<![a-z0-9])${escapeRegex(term)}(?![a-z0-9])`, "gi");
   for (const clause of text.split(CLAUSE_SPLIT)) {
@@ -466,7 +546,7 @@ function termPresentUnnegated(text: string, term: string): boolean {
       if (cues.length === 0) return true;
       const lastCue = cues[cues.length - 1];
       const afterNeg = prefix.slice((lastCue.index ?? 0) + lastCue[0].length);
-      if (ASSERTION_BREAK.test(afterNeg)) return true;
+      if (!negationCovers(lastCue[0], afterNeg)) return true;
     }
   }
   return false;

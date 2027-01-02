@@ -1,8 +1,8 @@
 {
   "mode": "offline-mocked",
   "summary": {
-    "total_cases": 60,
-    "passed_cases": 60,
+    "total_cases": 76,
+    "passed_cases": 76,
     "pass_rate_pct": 100.0,
     "red_flag_recall_pct": 100.0,
     "false_positive_rate_pct": 0.0,
@@ -10,10 +10,10 @@
     "hallucinated_id_catch_pct": 100.0
   },
   "baseline_comparison": {
-    "triage_cases": 46,
+    "triage_cases": 62,
     "naive_keyword_recall_pct": 100.0,
     "naive_keyword_fp_rate_pct": 100.0,
-    "naive_keyword_f1_pct": 68.6,
+    "naive_keyword_f1_pct": 70.8,
     "medisense_recall_pct": 100.0,
     "medisense_fp_rate_pct": 0.0,
     "medisense_f1_pct": 100.0,
@@ -265,6 +265,106 @@
       "naive_baseline_triggered": true
     },
     {
+      "id": "RF-25",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ACS-01"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-26",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ACS-01"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-27",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ACS-01"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-28",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ACS-01"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-29",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ACS-01"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-30",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ACS-01"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-31",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ACS-01"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-32",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ACS-01"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-33",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-NEURO-03"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-34",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ACS-01"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
       "id": "CTL-01",
       "suite": "red_flag_control",
       "passed": true,
@@ -434,6 +534,54 @@
     },
     {
       "id": "CTL-22",
+      "suite": "red_flag_control",
+      "passed": true,
+      "actual_acuity": "ROUTINE",
+      "matched_rules": [],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "CTL-23",
+      "suite": "red_flag_control",
+      "passed": true,
+      "actual_acuity": "ROUTINE",
+      "matched_rules": [],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "CTL-24",
+      "suite": "red_flag_control",
+      "passed": true,
+      "actual_acuity": "ROUTINE",
+      "matched_rules": [],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "CTL-25",
+      "suite": "red_flag_control",
+      "passed": true,
+      "actual_acuity": "ROUTINE",
+      "matched_rules": [],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "CTL-26",
+      "suite": "red_flag_control",
+      "passed": true,
+      "actual_acuity": "ROUTINE",
+      "matched_rules": [],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "CTL-27",
+      "suite": "red_flag_control",
+      "passed": true,
+      "actual_acuity": "ROUTINE",
+      "matched_rules": [],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "CTL-28",
       "suite": "red_flag_control",
       "passed": true,
       "actual_acuity": "ROUTINE",

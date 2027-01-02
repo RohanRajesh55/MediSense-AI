@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from medisense.api import create_app
 from medisense.cache import SQLiteTTLCache
 from medisense.connectors.base import CachedAPIClient
+from medisense.connectors.citation_audit import CitationAuditor
 from medisense.connectors.pubmed import PubMedConnector, parse_pubmed_efetch_xml
 from medisense.mcp_server import create_mcp_server
 from medisense.safety.citation_verifier import (
@@ -416,3 +417,20 @@ async def test_frankenstein_mismatch_bibtex_shortages_and_openalex() -> None:
         assert clean_res.passed is True
         assert clean_res.mismatch_count == 0
         assert clean_res.entries[0].citation_count == 6648
+
+
+async def test_audit_does_not_pass_when_a_lookup_failed() -> None:
+    mocked = _mock_transport()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "api.crossref.org":
+            return httpx.Response(400, json={})
+        return mocked.handler(request)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as hc:
+        client = CachedAPIClient(cache=SQLiteTTLCache(":memory:"), http_client=hc, max_retries=0)
+        result, _ = await CitationAuditor(client).audit_text(
+            "PMID:38241775, 10.1056/NEJMoa2032183. Educational use only; not medical advice."
+        )
+    assert sorted(e.status for e in result.entries) == ["ERROR", "VERIFIED"]
+    assert result.passed is False
