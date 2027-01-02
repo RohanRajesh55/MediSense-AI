@@ -296,17 +296,20 @@ def expand_class_terms(
     drug_classes: Sequence[str], atc_codes: Sequence[str] = ()
 ) -> list[str]:
     """Expand FDA EPC/MOA and ATC class strings into concise DDI label-matching terms."""
-    candidates: list[str] = list(drug_classes)
+    # (name, from_atc): WHO ATC names are frequently broader than the label wording they
+    # would be scanned against (rifampin is "J04AB (Antibiotics)", which otherwise matches
+    # "macrolide antibiotics"), so they contribute curated aliases only, never a raw term.
+    candidates: list[tuple[str, bool]] = [(str(c), False) for c in drug_classes]
     for atc in atc_codes:
         m = _ATC_NAME_RE.match(str(atc).strip())
         if m:
-            candidates.append(m.group(1))
+            candidates.append((m.group(1), True))
     out: list[str] = []
-    for cls_name in candidates:
+    for cls_name, from_atc in candidates:
         norm = " ".join(str(cls_name).lower().split())
         if not norm or _CYP_CLASS_RE.search(norm):
             continue
-        if len(norm) >= 4 and norm not in out:
+        if not from_atc and len(norm) >= 4 and norm not in out:
             out.append(norm)
         for prefix, aliases in _CLASS_TERM_ALIASES:
             if prefix in norm:
@@ -314,6 +317,131 @@ def expand_class_terms(
                     if alias not in out:
                         out.append(alias)
     return out
+
+
+# Curated pharmacologic-class phrases, used to detect when a label sentence scopes a
+# statement to one class ("HMG-CoA reductase inhibitors (statins) that are extensively
+# metabolized by CYP3A4") rather than to drugs in general ("Drugs metabolized by CYP3A4").
+_CLASS_PHRASES: tuple[str, ...] = tuple(
+    dict.fromkeys(
+        [prefix for prefix, _ in _CLASS_TERM_ALIASES]
+        + [alias for _, aliases in _CLASS_TERM_ALIASES for alias in aliases]
+    )
+)
+
+
+def named_class_terms(text: str) -> list[str]:
+    """Return curated pharmacologic-class phrases named in *text* (plural tolerant)."""
+    low = " ".join(str(text).lower().split())
+    return [
+        phrase
+        for phrase in _CLASS_PHRASES
+        if re.search(rf"(?<![a-z0-9]){re.escape(phrase)}s?(?![a-z0-9])", low)
+    ]
+
+
+# Label sentences that report the absence of a clinically relevant effect ("is not an
+# inhibitor of CYP3A4", "not likely to be of clinical significance") are not warnings.
+_REASSURING_RES: tuple[re.Pattern[str], ...] = tuple(
+    re.compile(p, re.IGNORECASE)
+    for p in (
+        r"\bnot\s+(?:likely|expected|anticipated)\s+to\b",
+        r"\bunlikely\s+to\b",
+        r"\b(?:is|are|was|were)\s+not\s+(?:an?\s+)?(?:clinically\s+)?"
+        r"(?:significant\s+|potent\s+|strong\s+)?(?:inhibitor|inducer|substrate)s?\b",
+        r"\b(?:does|do|did)\s+not\s+(?:appear\s+to\s+|significantly\s+|noticeably\s+)?"
+        r"(?:increase|decrease|inhibit|induce|affect|alter|change)\b",
+        r"\bno\s+clinically\s+(?:significant|relevant|meaningful|important)\b",
+        r"\bno\s+(?:clinically\s+)?(?:significant|relevant|meaningful|appreciable)\s+"
+        r"(?:effect|change|interaction|inhibition|induction|increase|decrease)\b",
+        r"\bno\s+(?:increase|decrease|change|effect)\s+in\b",
+        r"\bno\s+evidence\s+of\b",
+    )
+)
+
+
+def is_reassuring_label_text(text: str) -> bool:
+    """True if *text* states that an effect is absent or not clinically significant."""
+    return any(p.search(text) for p in _REASSURING_RES)
+
+
+_STRENGTH_SYNONYMS = {"strong": "strong", "potent": "strong", "moderate": "moderate"}
+_STRENGTH_PREFIX_RE = re.compile(
+    r"((?:\b(?:strong|potent|moderate)\b[\s,/]*(?:or|and)?[\s,/]*)+)$", re.IGNORECASE
+)
+
+# FDA strength classifications for the inhibitors and inducers above, from the same FDA
+# table. Drugs FDA lists as weak, or does not classify, appear in neither set, so a label
+# phrase qualified with "strong" (or "strong or moderate") does not match them.
+_CYP_STRENGTH_DRUGS: dict[tuple[str, str, str], frozenset[str]] = {
+    ("CYP1A2", "inhibitor", "strong"): frozenset({"fluvoxamine", "ciprofloxacin"}),
+    ("CYP1A2", "inducer", "moderate"): frozenset({"rifampin", "phenytoin"}),
+    ("CYP2C8", "inhibitor", "strong"): frozenset({"gemfibrozil"}),
+    ("CYP2C8", "inhibitor", "moderate"): frozenset({"clopidogrel"}),
+    ("CYP2C9", "inhibitor", "moderate"): frozenset({"fluconazole", "amiodarone", "miconazole"}),
+    ("CYP2C9", "inducer", "moderate"): frozenset({"rifampin", "carbamazepine"}),
+    ("CYP2C19", "inhibitor", "strong"): frozenset({"fluvoxamine", "fluconazole", "ticlopidine"}),
+    ("CYP2C19", "inhibitor", "moderate"): frozenset(
+        {"omeprazole", "esomeprazole", "fluoxetine", "voriconazole"}
+    ),
+    ("CYP2C19", "inducer", "strong"): frozenset({"rifampin"}),
+    ("CYP2C19", "inducer", "moderate"): frozenset({"phenytoin", "st john's wort"}),
+    ("CYP2D6", "inhibitor", "strong"): frozenset(
+        {"fluoxetine", "paroxetine", "bupropion", "quinidine", "terbinafine"}
+    ),
+    ("CYP2D6", "inhibitor", "moderate"): frozenset({"duloxetine", "mirabegron"}),
+    ("CYP3A4", "inhibitor", "strong"): frozenset(
+        {
+            "clarithromycin",
+            "itraconazole",
+            "ketoconazole",
+            "posaconazole",
+            "voriconazole",
+            "ritonavir",
+            "cobicistat",
+            "nefazodone",
+            "telithromycin",
+            "nelfinavir",
+            "saquinavir",
+        }
+    ),
+    ("CYP3A4", "inhibitor", "moderate"): frozenset(
+        {"erythromycin", "diltiazem", "verapamil", "fluconazole", "cyclosporine"}
+    ),
+    ("CYP3A4", "inducer", "strong"): frozenset(
+        {
+            "rifampin",
+            "carbamazepine",
+            "phenytoin",
+            "phenobarbital",
+            "st john's wort",
+            "enzalutamide",
+        }
+    ),
+    ("CYP3A4", "inducer", "moderate"): frozenset({"efavirenz"}),
+}
+
+
+def label_strength_qualifiers(prefix: str) -> frozenset[str]:
+    """Strength words qualifying a label phrase ("strong or moderate CYP2C19 inhibitors")."""
+    m = _STRENGTH_PREFIX_RE.search(prefix)
+    if not m:
+        return frozenset()
+    return frozenset(
+        _STRENGTH_SYNONYMS[w]
+        for w in re.findall(r"[a-z]+", m.group(1).lower())
+        if w in _STRENGTH_SYNONYMS
+    )
+
+
+def cyp_strength_satisfied(
+    ingredients: Sequence[str], enzyme: str, role: str, strengths: Iterable[str]
+) -> bool:
+    """True if an ingredient is FDA-classified at one of *strengths* for ``(enzyme, role)``."""
+    ing_set = {" ".join(str(i).lower().split()) for i in ingredients if i}
+    return any(
+        bool(ing_set & _CYP_STRENGTH_DRUGS.get((enzyme, role, s), frozenset())) for s in strengths
+    )
 
 
 def extract_cyp_roles(

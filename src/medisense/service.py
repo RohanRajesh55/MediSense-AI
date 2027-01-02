@@ -73,7 +73,7 @@ def _build_clinician_questions(
                 )
             elif mention.match_type == "enzyme":
                 questions.append(
-                    f"The FDA label for {mention.label_drug} warns about CYP450 metabolic "
+                    f"The FDA label for {mention.label_drug} mentions CYP450 metabolic "
                     f"enzyme role '{mention.matched_term}' (which applies to "
                     f"{mention.mentioned_drug}) in its {section} section. Is any dose "
                     f"adjustment or monitoring needed? (Please check with my pharmacist too.)"

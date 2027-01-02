@@ -142,7 +142,7 @@ function buildQuestions(
         );
       } else if (m.match_type === "enzyme") {
         questions.push(
-          `The FDA label for ${m.label_drug} warns about CYP450 metabolic enzyme role '${m.matched_term}' (which applies to ${m.mentioned_drug}) in its ${section} section. Is any dose adjustment or monitoring needed? (Please check with my pharmacist too.)`,
+          `The FDA label for ${m.label_drug} mentions CYP450 metabolic enzyme role '${m.matched_term}' (which applies to ${m.mentioned_drug}) in its ${section} section. Is any dose adjustment or monitoring needed? (Please check with my pharmacist too.)`,
         );
       } else {
         questions.push(

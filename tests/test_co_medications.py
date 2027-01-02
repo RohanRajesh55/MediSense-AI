@@ -103,23 +103,23 @@ async def test_serotonergic_pair_and_no_false_mentions_for_unrelated_drugs() -> 
     assert single.drug_safety_reports[0].co_medication_mentions == []
 
 
-def test_cyp450_enzyme_matching_and_self_role_suppression() -> None:
-    from medisense.safety.co_medications import find_co_medication_mentions
+def _rep(name: str, classes: list[str] | None = None, atc: list[str] | None = None):
     from medisense.schemas import FDADrugSafetyReport, NormalizedDrug
 
-    def _rep(
-        name: str, classes: list[str] | None = None, atc: list[str] | None = None
-    ) -> FDADrugSafetyReport:
-        kwargs = {
-            "query": name,
-            "normalized": NormalizedDrug(
-                query=name, rxcui="1", canonical_name=name, ingredient_name=name, match_type="exact"
-            ),
-            "drug_classes": classes or [],
-        }
-        if atc is not None:
-            kwargs["atc_codes"] = atc
-        return FDADrugSafetyReport(**kwargs)
+    kwargs = {
+        "query": name,
+        "normalized": NormalizedDrug(
+            query=name, rxcui="1", canonical_name=name, ingredient_name=name, match_type="exact"
+        ),
+        "drug_classes": classes or [],
+    }
+    if atc is not None:
+        kwargs["atc_codes"] = atc
+    return FDADrugSafetyReport(**kwargs)
+
+
+def test_cyp450_enzyme_matching_and_self_role_suppression() -> None:
+    from medisense.safety.co_medications import find_co_medication_mentions
 
     # 1. Dynamic RxClass FDASPL CYP2C19 MOA tag matches clopidogrel's label warning
     [clop_m, omep_m] = find_co_medication_mentions(
@@ -304,3 +304,220 @@ def test_cyp450_enzyme_matching_and_self_role_suppression() -> None:
         "CYP450 metabolic enzyme role 'CYP2D6 inhibitor'" in q and "fluoxetine" in q
         for q in questions
     )
+
+
+# Label wording below is quoted from the FDA labels the PR reviewer ran against
+# (openFDA SPL for simvastatin, clarithromycin, sertraline and mirabegron).
+SIMVA_CONTRA = (
+    "4 CONTRAINDICATIONS Simvastatin is contraindicated in the following conditions: "
+    "Concomitant use of strong CYP3A4 inhibitors (select azole anti-fungals, macrolide "
+    "antibiotics, anti-viral medications, and nefazodone)."
+)
+CLARITHRO_CONTRA = (
+    "Concomitant administration of clarithromycin tablets with HMG-CoA reductase inhibitors "
+    "(statins) that are extensively metabolized by CYP3A4 (lovastatin or simvastatin) is "
+    "contraindicated, due to the increased risk of myopathy, including rhabdomyolysis."
+)
+SERTRALINE_DDI = (
+    "Drugs Metabolized by P450 3A4 - In three separate in vivo interaction studies, sertraline "
+    "was co-administered with cytochrome P450 3A4 substrates, terfenadine, carbamazepine, or "
+    "cisapride under steady-state conditions. The results of these studies indicated that "
+    "sertraline did not increase plasma concentrations of terfenadine, carbamazepine, or "
+    "cisapride. These data indicate that sertraline's extent of inhibition of P450 3A4 "
+    "activity is not likely to be of clinical significance."
+)
+MIRABEGRON_CLASSES = [
+    "Cytochrome P450 2D6 Inhibitors",
+    "beta3-Adrenergic Agonist",
+    "Cytochrome P450 3A Inhibitors",
+]
+MIRABEGRON_ATC = ["G04BD (Drugs for urinary frequency and incontinence)"]
+
+
+def test_contraindication_strength_qualifier_gates_weak_cyp_inhibitors() -> None:
+    """Review defect 1: "strong CYP3A4 inhibitors" must not match a weak CYP3A inhibitor."""
+    from medisense.safety.co_medications import find_co_medication_mentions
+
+    sections = [
+        {"drug_interactions": "", "contraindications": SIMVA_CONTRA},
+        {"drug_interactions": "", "contraindications": ""},
+    ]
+    # Mirabegron is only a weak CYP3A inhibitor (RxClass tags it "Cytochrome P450 3A
+    # Inhibitors"), so the strength-qualified contraindication does not apply to it.
+    [simva_m, _] = find_co_medication_mentions(
+        [_rep("simvastatin"), _rep("mirabegron", MIRABEGRON_CLASSES, MIRABEGRON_ATC)], sections
+    )
+    assert simva_m == []
+
+    # Clarithromycin is an FDA strong CYP3A4 inhibitor: the contraindication still fires.
+    [simva_strong, _] = find_co_medication_mentions(
+        [_rep("simvastatin"), _rep("clarithromycin")], sections
+    )
+    assert [(m.section, m.match_type, m.matched_term) for m in simva_strong] == [
+        ("contraindications", "enzyme", "CYP3A4 inhibitor")
+    ]
+
+    # Same wording under Drug Interactions stays a pointer regardless of strength.
+    [simva_ddi, _] = find_co_medication_mentions(
+        [_rep("simvastatin"), _rep("mirabegron", MIRABEGRON_CLASSES, MIRABEGRON_ATC)],
+        [
+            {"drug_interactions": SIMVA_CONTRA, "contraindications": ""},
+            {"drug_interactions": "", "contraindications": ""},
+        ],
+    )
+    assert [(m.section, m.matched_term) for m in simva_ddi] == [
+        ("drug_interactions", "CYP3A4 inhibitor")
+    ]
+
+    # "strong or moderate" accepts either strength (clopidogrel is a moderate CYP2C8 inhibitor).
+    [repa_m, _] = find_co_medication_mentions(
+        [_rep("repaglinide"), _rep("clopidogrel")],
+        [
+            {
+                "drug_interactions": "",
+                "contraindications": (
+                    "Concomitant use with strong or moderate CYP2C8 inhibitors is "
+                    "contraindicated."
+                ),
+            },
+            {"drug_interactions": "", "contraindications": ""},
+        ],
+    )
+    assert [(m.match_type, m.matched_term) for m in repa_m] == [("enzyme", "CYP2C8 inhibitor")]
+
+
+def test_broad_atc_class_names_never_scan_label_text() -> None:
+    """Review defect 2: ATC "J04AB (Antibiotics)" must not match "macrolide antibiotics"."""
+    from medisense.connectors.text_utils import expand_class_terms
+    from medisense.safety.co_medications import find_co_medication_mentions
+
+    rifampin_atc = ["J04AB (Antibiotics)"]
+    terms = expand_class_terms(["Rifamycin Antibacterial"], rifampin_atc)
+    assert "antibiotics" not in terms and "antibiotic" not in terms
+    assert "rifamycin antibacterial" in terms  # FDA EPC/MOA names still scan labels
+
+    for section in ("contraindications", "drug_interactions"):
+        [simva_m, _] = find_co_medication_mentions(
+            [_rep("simvastatin"), _rep("rifampin", ["Rifamycin Antibacterial"], rifampin_atc)],
+            [
+                {"drug_interactions": "", "contraindications": "", section: SIMVA_CONTRA},
+                {"drug_interactions": "", "contraindications": ""},
+            ],
+        )
+        assert simva_m == [], section
+
+
+def test_substrate_match_respects_the_class_the_sentence_scopes_it_to() -> None:
+    """Review defect 3: "statins ... metabolized by CYP3A4" is not a warfarin warning."""
+    from medisense.safety.co_medications import find_co_medication_mentions
+
+    sections = [
+        {"drug_interactions": "", "contraindications": CLARITHRO_CONTRA},
+        {"drug_interactions": "", "contraindications": ""},
+    ]
+    clarithro_classes = ["Macrolide Antimicrobial", "Cytochrome P450 3A4 Inhibitors"]
+    for other, classes in (
+        ("warfarin", ["Vitamin K Antagonist"]),
+        ("tramadol", ["Full Opioid Agonists", "Opioid Agonist"]),
+    ):
+        [clarithro_m, _] = find_co_medication_mentions(
+            [_rep("clarithromycin", clarithro_classes), _rep(other, classes)], sections
+        )
+        assert clarithro_m == [], other
+
+    # A statin is inside the scope the sentence names, so the contraindication still fires
+    # (atorvastatin is a statin the sentence does not name, so this is not a direct hit).
+    [clarithro_statin, _] = find_co_medication_mentions(
+        [
+            _rep("clarithromycin", clarithro_classes),
+            _rep("atorvastatin", ["HMG-CoA Reductase Inhibitor"]),
+        ],
+        sections,
+    )
+    # The class term "statins" in that same sentence is the earlier match type.
+    assert [(m.section, m.match_type, m.mentioned_drug) for m in clarithro_statin] == [
+        ("contraindications", "class", "atorvastatin")
+    ]
+
+    # An unscoped sentence ("Drugs metabolized by ...") still matches any substrate.
+    [generic_m, _] = find_co_medication_mentions(
+        [_rep("clarithromycin", clarithro_classes), _rep("warfarin", ["Vitamin K Antagonist"])],
+        [
+            {
+                "drug_interactions": "",
+                "contraindications": "Drugs metabolized by CYP3A4 are contraindicated.",
+            },
+            {"drug_interactions": "", "contraindications": ""},
+        ],
+    )
+    assert [(m.match_type, m.matched_term) for m in generic_m] == [("enzyme", "CYP3A4 substrate")]
+
+
+def test_reassuring_and_negated_label_passages_are_not_reported() -> None:
+    """Review defect 4: "not likely to be of clinical significance" is not a warning."""
+    from medisense.safety.co_medications import find_co_medication_mentions
+
+    sertraline_classes = ["Serotonin Reuptake Inhibitor", "Cytochrome P450 2D6 Inhibitors"]
+    [sert_m, _] = find_co_medication_mentions(
+        [_rep("sertraline", sertraline_classes), _rep("simvastatin")],
+        [
+            {"drug_interactions": SERTRALINE_DDI, "contraindications": ""},
+            {"drug_interactions": "", "contraindications": ""},
+        ],
+    )
+    assert sert_m == []
+
+    for reassuring in (
+        "Fluoxetine is not an inhibitor of CYP3A4.",
+        "Drugs Metabolized by CYP3A4 - no increase in plasma terfenadine concentrations "
+        "occurred with concomitant fluoxetine.",
+        "The effect on CYP3A4 substrates is not likely to be of clinical significance.",
+        "Coadministration with CYP3A4 substrates produced no clinically significant change.",
+    ):
+        [flu_m, _] = find_co_medication_mentions(
+            [_rep("fluoxetine"), _rep("simvastatin")],
+            [
+                {"drug_interactions": reassuring, "contraindications": ""},
+                {"drug_interactions": "", "contraindications": ""},
+            ],
+        )
+        assert flu_m == [], reassuring
+
+    # A real warning in the same wording family is still reported.
+    [flu_warn, _] = find_co_medication_mentions(
+        [_rep("fluoxetine"), _rep("simvastatin")],
+        [
+            {
+                "drug_interactions": "Monitor patients taking CYP3A4 substrates for toxicity.",
+                "contraindications": "",
+            },
+            {"drug_interactions": "", "contraindications": ""},
+        ],
+    )
+    assert [(m.match_type, m.matched_term) for m in flu_warn] == [("enzyme", "CYP3A4 substrate")]
+
+
+def test_rxclass_cyp_role_survives_for_a_drug_outside_the_curated_table() -> None:
+    """Review defect 5 parity: RxClass-only roles (no ATC codes, no curated entry)."""
+    from medisense.connectors.text_utils import extract_cyp_roles
+    from medisense.safety.co_medications import find_co_medication_mentions
+
+    # Nefazodone is not in the curated CYP role table, so its only CYP3A4 inhibitor evidence
+    # is the RxClass MOA tag, and the ATC lookup contributed nothing.
+    nefazodone_classes = ["Serotonin Reuptake Inhibitor", "Cytochrome P450 3A4 Inhibitors"]
+    assert ("CYP3A4", "inhibitor") in extract_cyp_roles(["nefazodone"], nefazodone_classes)
+    assert extract_cyp_roles(["nefazodone"]) == []
+
+    [simva_m, _] = find_co_medication_mentions(
+        [_rep("simvastatin"), _rep("nefazodone", nefazodone_classes)],
+        [
+            {
+                "drug_interactions": "Avoid concomitant use with CYP3A4 inhibitors.",
+                "contraindications": "",
+            },
+            {"drug_interactions": "", "contraindications": ""},
+        ],
+    )
+    assert [(m.match_type, m.matched_term, m.mentioned_drug) for m in simva_m] == [
+        ("enzyme", "CYP3A4 inhibitor", "nefazodone")
+    ]

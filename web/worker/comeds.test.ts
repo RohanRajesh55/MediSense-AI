@@ -190,4 +190,167 @@ const ssriTerms = expandClassTerms(
 );
 assert.ok(ssriTerms.includes("ssri") && ssriTerms.includes("ssris"));
 
+// Label wording below is quoted from the FDA labels the PR reviewer ran against
+// (openFDA SPL for simvastatin, clarithromycin, sertraline and mirabegron).
+const SIMVA_CONTRA =
+  "4 CONTRAINDICATIONS Simvastatin is contraindicated in the following conditions: Concomitant use of strong CYP3A4 inhibitors (select azole anti-fungals, macrolide antibiotics, anti-viral medications, and nefazodone).";
+const CLARITHRO_CONTRA =
+  "Concomitant administration of clarithromycin tablets with HMG-CoA reductase inhibitors (statins) that are extensively metabolized by CYP3A4 (lovastatin or simvastatin) is contraindicated, due to the increased risk of myopathy, including rhabdomyolysis.";
+const SERTRALINE_DDI =
+  "Drugs Metabolized by P450 3A4 - In three separate in vivo interaction studies, sertraline was co-administered with cytochrome P450 3A4 substrates, terfenadine, carbamazepine, or cisapride under steady-state conditions. The results of these studies indicated that sertraline did not increase plasma concentrations of terfenadine, carbamazepine, or cisapride. These data indicate that sertraline's extent of inhibition of P450 3A4 activity is not likely to be of clinical significance.";
+const MIRABEGRON_CLASSES = [
+  "Cytochrome P450 2D6 Inhibitors",
+  "beta3-Adrenergic Agonist",
+  "Cytochrome P450 3A Inhibitors",
+];
+const MIRABEGRON_ATC = ["G04BD (Drugs for urinary frequency and incontinence)"];
+const EMPTY: LabelSections = { drug_interactions: "", contraindications: "" };
+const classed = (name: string, drug_classes: string[], atc_codes?: string[]) => ({
+  ...report(name),
+  drug_classes,
+  ...(atc_codes ? { atc_codes } : {}),
+});
+
+// 8. Review defect 1: "strong CYP3A4 inhibitors" must not match a weak CYP3A inhibitor.
+const contraSections: LabelSections[] = [{ drug_interactions: "", contraindications: SIMVA_CONTRA }, EMPTY];
+const [simvaWeak] = findCoMedicationMentions(
+  [report("simvastatin"), classed("mirabegron", MIRABEGRON_CLASSES, MIRABEGRON_ATC)],
+  contraSections,
+);
+assert.equal(simvaWeak.length, 0, "weak CYP3A inhibitor is not a strong-qualified contraindication");
+const [simvaStrong] = findCoMedicationMentions(
+  [report("simvastatin"), report("clarithromycin")],
+  contraSections,
+);
+assert.deepEqual(
+  simvaStrong.map((m) => [m.section, m.match_type, m.matched_term]),
+  [["contraindications", "enzyme", "CYP3A4 inhibitor"]],
+);
+const [simvaDdi] = findCoMedicationMentions(
+  [report("simvastatin"), classed("mirabegron", MIRABEGRON_CLASSES, MIRABEGRON_ATC)],
+  [{ drug_interactions: SIMVA_CONTRA, contraindications: "" }, EMPTY],
+);
+assert.deepEqual(
+  simvaDdi.map((m) => [m.section, m.matched_term]),
+  [["drug_interactions", "CYP3A4 inhibitor"]],
+);
+const [repaglinide] = findCoMedicationMentions(
+  [report("repaglinide"), report("clopidogrel")],
+  [
+    {
+      drug_interactions: "",
+      contraindications: "Concomitant use with strong or moderate CYP2C8 inhibitors is contraindicated.",
+    },
+    EMPTY,
+  ],
+);
+assert.deepEqual(
+  repaglinide.map((m) => [m.match_type, m.matched_term]),
+  [["enzyme", "CYP2C8 inhibitor"]],
+  "strong or moderate accepts a moderate inhibitor",
+);
+
+// 9. Review defect 2: ATC "J04AB (Antibiotics)" must not match "macrolide antibiotics".
+const rifampinAtc = ["J04AB (Antibiotics)"];
+const rifampinTerms = expandClassTerms(["Rifamycin Antibacterial"], rifampinAtc);
+assert.ok(!rifampinTerms.includes("antibiotics") && !rifampinTerms.includes("antibiotic"));
+assert.ok(rifampinTerms.includes("rifamycin antibacterial"), "FDA EPC/MOA names still scan labels");
+for (const section of ["contraindications", "drug_interactions"] as const) {
+  const [simvaRif] = findCoMedicationMentions(
+    [report("simvastatin"), classed("rifampin", ["Rifamycin Antibacterial"], rifampinAtc)],
+    [{ ...EMPTY, [section]: SIMVA_CONTRA }, EMPTY],
+  );
+  assert.equal(simvaRif.length, 0, `broad ATC name matched in ${section}`);
+}
+
+// 10. Review defect 3: "statins ... metabolized by CYP3A4" is not a warfarin warning.
+const clarithroClasses = ["Macrolide Antimicrobial", "Cytochrome P450 3A4 Inhibitors"];
+const clarithroSections: LabelSections[] = [
+  { drug_interactions: "", contraindications: CLARITHRO_CONTRA },
+  EMPTY,
+];
+for (const [other, classes] of [
+  ["warfarin", ["Vitamin K Antagonist"]],
+  ["tramadol", ["Full Opioid Agonists", "Opioid Agonist"]],
+] as Array<[string, string[]]>) {
+  const [clarithroOther] = findCoMedicationMentions(
+    [classed("clarithromycin", clarithroClasses), classed(other, classes)],
+    clarithroSections,
+  );
+  assert.equal(clarithroOther.length, 0, `statin-scoped sentence matched ${other}`);
+}
+// A statin is inside the scope the sentence names, so the contraindication still fires
+// (the class term "statins" in that same sentence is the earlier match type).
+const [clarithroStatin] = findCoMedicationMentions(
+  [classed("clarithromycin", clarithroClasses), classed("atorvastatin", ["HMG-CoA Reductase Inhibitor"])],
+  clarithroSections,
+);
+assert.deepEqual(
+  clarithroStatin.map((m) => [m.section, m.match_type, m.mentioned_drug]),
+  [["contraindications", "class", "atorvastatin"]],
+);
+const [clarithroGeneric] = findCoMedicationMentions(
+  [classed("clarithromycin", clarithroClasses), classed("warfarin", ["Vitamin K Antagonist"])],
+  [{ drug_interactions: "", contraindications: "Drugs metabolized by CYP3A4 are contraindicated." }, EMPTY],
+);
+assert.deepEqual(
+  clarithroGeneric.map((m) => [m.match_type, m.matched_term]),
+  [["enzyme", "CYP3A4 substrate"]],
+  "an unscoped sentence still matches any substrate",
+);
+
+// 11. Review defect 4: "not likely to be of clinical significance" is not a warning.
+const [sertraline] = findCoMedicationMentions(
+  [
+    classed("sertraline", ["Serotonin Reuptake Inhibitor", "Cytochrome P450 2D6 Inhibitors"]),
+    report("simvastatin"),
+  ],
+  [{ drug_interactions: SERTRALINE_DDI, contraindications: "" }, EMPTY],
+);
+assert.equal(sertraline.length, 0, "reassuring CYP3A4 passage reported as a warning");
+for (const reassuring of [
+  "Fluoxetine is not an inhibitor of CYP3A4.",
+  "Drugs Metabolized by CYP3A4 - no increase in plasma terfenadine concentrations occurred with concomitant fluoxetine.",
+  "The effect on CYP3A4 substrates is not likely to be of clinical significance.",
+  "Coadministration with CYP3A4 substrates produced no clinically significant change.",
+]) {
+  const [flu] = findCoMedicationMentions(
+    [report("fluoxetine"), report("simvastatin")],
+    [{ drug_interactions: reassuring, contraindications: "" }, EMPTY],
+  );
+  assert.equal(flu.length, 0, reassuring);
+}
+const [fluWarn] = findCoMedicationMentions(
+  [report("fluoxetine"), report("simvastatin")],
+  [
+    { drug_interactions: "Monitor patients taking CYP3A4 substrates for toxicity.", contraindications: "" },
+    EMPTY,
+  ],
+);
+assert.deepEqual(
+  fluWarn.map((m) => [m.match_type, m.matched_term]),
+  [["enzyme", "CYP3A4 substrate"]],
+  "a real warning in the same wording family is still reported",
+);
+
+// 12. Review defect 5: a shared /g CYP_CLASS_RE left lastIndex set after expandClassTerms,
+// so matchAll in extractCypRoles skipped RxClass roles. Nefazodone is not in the curated
+// CYP role table and has no ATC codes, so the MOA tag is its only CYP3A4 inhibitor evidence.
+const nefazodoneClasses = ["Serotonin Reuptake Inhibitor", "Cytochrome P450 3A4 Inhibitors"];
+assert.equal(extractCypRoles(["nefazodone"]).length, 0, "nefazodone is outside the curated table");
+assert.ok(
+  extractCypRoles(["nefazodone"], nefazodoneClasses).some(
+    ([e, r]) => e === "CYP3A4" && r === "inhibitor",
+  ),
+);
+const [simvaNefa] = findCoMedicationMentions(
+  [report("simvastatin"), classed("nefazodone", nefazodoneClasses)],
+  [{ drug_interactions: "Avoid concomitant use with CYP3A4 inhibitors.", contraindications: "" }, EMPTY],
+);
+assert.deepEqual(
+  simvaNefa.map((m) => [m.match_type, m.matched_term, m.mentioned_drug]),
+  [["enzyme", "CYP3A4 inhibitor", "nefazodone"]],
+  "RxClass-derived CYP role dropped after expandClassTerms left lastIndex set",
+);
+
 console.log("TS Worker co-medication label cross-check passed");

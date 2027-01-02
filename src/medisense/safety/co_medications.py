@@ -11,14 +11,21 @@ import re
 from medisense.connectors.text_utils import (
     LABEL_SECTIONS,
     cyp_role_patterns,
+    cyp_strength_satisfied,
     expand_class_terms,
     extract_cyp_roles,
+    is_reassuring_label_text,
+    label_strength_qualifiers,
+    named_class_terms,
     split_ingredients,
 )
 from medisense.schemas import CoMedicationMention, FDADrugSafetyReport
 
 MAX_EXCERPT_CHARS = 1200
 MIN_TERM_LEN = 3
+# Label sentences following the matched one that are scanned for a "no clinically relevant
+# effect" conclusion (labels describe the interaction study first, the conclusion after).
+REASSURANCE_LOOKAHEAD_SENTENCES = 2
 
 _SENTENCE_RE = re.compile(r"(?<=[.!?])\s+")
 
@@ -27,14 +34,66 @@ def _word_pattern(term: str) -> re.Pattern[str]:
     return re.compile(rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9])", re.IGNORECASE)
 
 
+def _clip(sentence: str) -> str:
+    sentence = sentence.strip()
+    if len(sentence) <= MAX_EXCERPT_CHARS:
+        return sentence
+    cut = sentence[: MAX_EXCERPT_CHARS - 1].rsplit(" ", 1)[0]
+    return f"{cut}…"
+
+
 def _excerpt_around(text: str, pattern: re.Pattern[str]) -> str:
     for sentence in _SENTENCE_RE.split(text):
         if pattern.search(sentence):
-            sentence = sentence.strip()
-            if len(sentence) <= MAX_EXCERPT_CHARS:
-                return sentence
-            cut = sentence[: MAX_EXCERPT_CHARS - 1].rsplit(" ", 1)[0]
-            return f"{cut}…"
+            return _clip(sentence)
+    return ""
+
+
+def _sentence_bounds(text: str, index: int) -> tuple[int, int]:
+    """Start/end offsets of the sentence of *text* containing *index*."""
+    start, end = 0, len(text)
+    for sep in _SENTENCE_RE.finditer(text):
+        if sep.start() <= index:
+            start = sep.end()
+        else:
+            end = sep.start()
+            break
+    return start, end
+
+
+def _enzyme_match_sentence(
+    text: str,
+    enzyme: str,
+    role: str,
+    section: str,
+    other_terms: list[str],
+    other_classes: list[str],
+) -> str:
+    """Return the label sentence that warns about ``(enzyme, role)`` for the other drug.
+
+    Skipped: passages reporting the absence of a clinically relevant effect, substrate
+    statements scoped to a pharmacologic class the other drug is not in, and (under
+    Contraindications) strength-qualified phrases ("strong CYP3A4 inhibitors") the other
+    drug is not FDA-classified for.
+    """
+    for pattern in cyp_role_patterns(enzyme, role):
+        for match in pattern.finditer(text):
+            start, end = _sentence_bounds(text, match.start())
+            following = _SENTENCE_RE.split(text[end:].lstrip())
+            window = " ".join([text[start:end], *following[:REASSURANCE_LOOKAHEAD_SENTENCES]])
+            if is_reassuring_label_text(window):
+                continue
+            if role == "substrate":
+                scope = set(named_class_terms(text[start : match.start()]))
+                if scope and not scope & set(other_classes):
+                    continue
+            if section == "contraindications":
+                strengths = label_strength_qualifiers(text[start : match.start()])
+                if strengths and not cyp_strength_satisfied(
+                    other_terms, enzyme, role, strengths
+                ):
+                    continue
+            return _clip(text[start:end])
     return ""
 
 
@@ -101,15 +160,11 @@ def find_co_medication_mentions(
                     for enzyme, role in cyp_roles[j]:
                         if (enzyme, role) in own_cyp:
                             continue  # skip same enzyme role to avoid self-description triggers
-                        for pattern in cyp_role_patterns(enzyme, role):
-                            if pattern.search(text):
-                                hit = (
-                                    f"{enzyme} {role}",
-                                    _excerpt_around(text, pattern),
-                                    "enzyme",
-                                )
-                                break
-                        if hit is not None:
+                        excerpt = _enzyme_match_sentence(
+                            text, enzyme, role, section, terms[j], class_terms[j]
+                        )
+                        if excerpt:
+                            hit = (f"{enzyme} {role}", excerpt, "enzyme")
                             break
                 if hit:
                     found.append(

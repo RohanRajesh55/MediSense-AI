@@ -170,6 +170,10 @@ function extractFullLabelSections(labelRecord: Record<string, unknown> | null): 
 
 const MAX_MENTION_EXCERPT = 1200;
 const MIN_MENTION_TERM_LEN = 3;
+// Label sentences following the matched one that are scanned for a "no clinically relevant
+// effect" conclusion (labels describe the interaction study first, the conclusion after).
+const REASSURANCE_LOOKAHEAD_SENTENCES = 2;
+const SENTENCE_SPLIT_RE = /(?<=[.!?])\s+/;
 
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -183,16 +187,36 @@ export function cleanLabelText(values: string[] | string | undefined | null): st
     .trim();
 }
 
+function clipExcerpt(raw: string): string {
+  const sentence = raw.trim();
+  if (sentence.length <= MAX_MENTION_EXCERPT) return sentence;
+  const head = sentence.slice(0, MAX_MENTION_EXCERPT - 1);
+  const cut = head.lastIndexOf(" ");
+  return `${cut > 0 ? head.slice(0, cut) : head}…`;
+}
+
 function mentionExcerpt(text: string, pattern: RegExp): string {
-  for (const raw of text.split(/(?<=[.!?])\s+/)) {
-    if (!pattern.test(raw)) continue;
-    const sentence = raw.trim();
-    if (sentence.length <= MAX_MENTION_EXCERPT) return sentence;
-    const head = sentence.slice(0, MAX_MENTION_EXCERPT - 1);
-    const cut = head.lastIndexOf(" ");
-    return `${cut > 0 ? head.slice(0, cut) : head}…`;
+  for (const raw of text.split(SENTENCE_SPLIT_RE)) {
+    if (pattern.test(raw)) return clipExcerpt(raw);
   }
   return "";
+}
+
+/** Start/end offsets of the sentence of *text* containing *index*. */
+function sentenceBounds(text: string, index: number): [number, number] {
+  const re = /(?<=[.!?])\s+/g;
+  let start = 0;
+  let end = text.length;
+  let sep: RegExpExecArray | null;
+  while ((sep = re.exec(text)) !== null) {
+    if (sep.index <= index) {
+      start = sep.index + sep[0].length;
+    } else {
+      end = sep.index;
+      break;
+    }
+  }
+  return [start, end];
 }
 
 function mentionTerms(r: FDADrugSafetyReport): string[] {
@@ -224,6 +248,9 @@ const CLASS_TERM_ALIASES: Array<[string, string[]]> = [
 
 const CYP_CLASS_RE =
   /\b(?:cytochrome\s+p450\s+|cyp\s*)(1a2|2b6|2c8|2c9|2c19|2d6|3a4|3a5|3a)\s+(inhibitor|inducer|substrate)s?\b/gi;
+// Non-global copy for `.test()`: a successful `.test()` on the /g regex leaves `lastIndex`
+// set, and `matchAll()` in extractCypRoles would then start from that offset.
+const CYP_CLASS_TEST_RE = new RegExp(CYP_CLASS_RE.source, "i");
 const ATC_NAME_RE = /^[A-Z]\d{2}[A-Z]{0,2}\d*\s*\((.+)\)$/;
 
 // Curated CYP450 substrates, inhibitors, and inducers primarily drawn from FDA's
@@ -313,17 +340,19 @@ const CYP_ROLE_DRUGS: Array<[string, "substrate" | "inhibitor" | "inducer", Set<
 ];
 
 export function expandClassTerms(drugClasses: string[] | undefined, atcCodes?: string[]): string[] {
-  const candidates: string[] = [...(drugClasses ?? [])];
+  // [name, fromAtc]: WHO ATC names are frequently broader than the label wording they would
+  // be scanned against (rifampin is "J04AB (Antibiotics)", which otherwise matches "macrolide
+  // antibiotics"), so they contribute curated aliases only, never a raw term.
+  const candidates: Array<[string, boolean]> = (drugClasses ?? []).map((c) => [String(c), false]);
   for (const atc of atcCodes ?? []) {
     const m = String(atc).trim().match(ATC_NAME_RE);
-    if (m?.[1]) candidates.push(m[1]);
+    if (m?.[1]) candidates.push([m[1], true]);
   }
   const out: string[] = [];
-  for (const clsName of candidates) {
+  for (const [clsName, fromAtc] of candidates) {
     const norm = String(clsName).toLowerCase().split(/\s+/).filter(Boolean).join(" ");
-    CYP_CLASS_RE.lastIndex = 0;
-    if (!norm || CYP_CLASS_RE.test(norm)) continue;
-    if (norm.length >= 4 && !out.includes(norm)) out.push(norm);
+    if (!norm || CYP_CLASS_TEST_RE.test(norm)) continue;
+    if (!fromAtc && norm.length >= 4 && !out.includes(norm)) out.push(norm);
     for (const [prefix, aliases] of CLASS_TERM_ALIASES) {
       if (norm.includes(prefix)) {
         for (const a of aliases) {
@@ -333,6 +362,145 @@ export function expandClassTerms(drugClasses: string[] | undefined, atcCodes?: s
     }
   }
   return out;
+}
+
+// Curated pharmacologic-class phrases, used to detect when a label sentence scopes a
+// statement to one class ("HMG-CoA reductase inhibitors (statins) that are extensively
+// metabolized by CYP3A4") rather than to drugs in general ("Drugs metabolized by CYP3A4").
+const CLASS_PHRASES: string[] = [
+  ...new Set([
+    ...CLASS_TERM_ALIASES.map(([prefix]) => prefix),
+    ...CLASS_TERM_ALIASES.flatMap(([, aliases]) => aliases),
+  ]),
+];
+
+/** Curated pharmacologic-class phrases named in *text* (plural tolerant). */
+export function namedClassTerms(text: string): string[] {
+  const low = String(text).toLowerCase().split(/\s+/).filter(Boolean).join(" ");
+  return CLASS_PHRASES.filter((phrase) =>
+    new RegExp(`(?<![a-z0-9])${escapeRegex(phrase)}s?(?![a-z0-9])`).test(low),
+  );
+}
+
+// Label sentences that report the absence of a clinically relevant effect ("is not an
+// inhibitor of CYP3A4", "not likely to be of clinical significance") are not warnings.
+const REASSURING_RES: RegExp[] = [
+  /\bnot\s+(?:likely|expected|anticipated)\s+to\b/i,
+  /\bunlikely\s+to\b/i,
+  /\b(?:is|are|was|were)\s+not\s+(?:an?\s+)?(?:clinically\s+)?(?:significant\s+|potent\s+|strong\s+)?(?:inhibitor|inducer|substrate)s?\b/i,
+  /\b(?:does|do|did)\s+not\s+(?:appear\s+to\s+|significantly\s+|noticeably\s+)?(?:increase|decrease|inhibit|induce|affect|alter|change)\b/i,
+  /\bno\s+clinically\s+(?:significant|relevant|meaningful|important)\b/i,
+  /\bno\s+(?:clinically\s+)?(?:significant|relevant|meaningful|appreciable)\s+(?:effect|change|interaction|inhibition|induction|increase|decrease)\b/i,
+  /\bno\s+(?:increase|decrease|change|effect)\s+in\b/i,
+  /\bno\s+evidence\s+of\b/i,
+];
+
+/** True if *text* states that an effect is absent or not clinically significant. */
+export function isReassuringLabelText(text: string): boolean {
+  return REASSURING_RES.some((re) => re.test(text));
+}
+
+const STRENGTH_SYNONYMS: Record<string, string> = {
+  strong: "strong",
+  potent: "strong",
+  moderate: "moderate",
+};
+const STRENGTH_PREFIX_RE = /((?:\b(?:strong|potent|moderate)\b[\s,/]*(?:or|and)?[\s,/]*)+)$/i;
+
+// FDA strength classifications for the inhibitors and inducers above, from the same FDA
+// table. Drugs FDA lists as weak, or does not classify, appear in neither set, so a label
+// phrase qualified with "strong" (or "strong or moderate") does not match them.
+const CYP_STRENGTH_DRUGS: Array<[string, string, string, Set<string>]> = [
+  ["CYP1A2", "inhibitor", "strong", new Set(["fluvoxamine", "ciprofloxacin"])],
+  ["CYP1A2", "inducer", "moderate", new Set(["rifampin", "phenytoin"])],
+  ["CYP2C8", "inhibitor", "strong", new Set(["gemfibrozil"])],
+  ["CYP2C8", "inhibitor", "moderate", new Set(["clopidogrel"])],
+  ["CYP2C9", "inhibitor", "moderate", new Set(["fluconazole", "amiodarone", "miconazole"])],
+  ["CYP2C9", "inducer", "moderate", new Set(["rifampin", "carbamazepine"])],
+  ["CYP2C19", "inhibitor", "strong", new Set(["fluvoxamine", "fluconazole", "ticlopidine"])],
+  [
+    "CYP2C19",
+    "inhibitor",
+    "moderate",
+    new Set(["omeprazole", "esomeprazole", "fluoxetine", "voriconazole"]),
+  ],
+  ["CYP2C19", "inducer", "strong", new Set(["rifampin"])],
+  ["CYP2C19", "inducer", "moderate", new Set(["phenytoin", "st john's wort"])],
+  [
+    "CYP2D6",
+    "inhibitor",
+    "strong",
+    new Set(["fluoxetine", "paroxetine", "bupropion", "quinidine", "terbinafine"]),
+  ],
+  ["CYP2D6", "inhibitor", "moderate", new Set(["duloxetine", "mirabegron"])],
+  [
+    "CYP3A4",
+    "inhibitor",
+    "strong",
+    new Set([
+      "clarithromycin",
+      "itraconazole",
+      "ketoconazole",
+      "posaconazole",
+      "voriconazole",
+      "ritonavir",
+      "cobicistat",
+      "nefazodone",
+      "telithromycin",
+      "nelfinavir",
+      "saquinavir",
+    ]),
+  ],
+  [
+    "CYP3A4",
+    "inhibitor",
+    "moderate",
+    new Set(["erythromycin", "diltiazem", "verapamil", "fluconazole", "cyclosporine"]),
+  ],
+  [
+    "CYP3A4",
+    "inducer",
+    "strong",
+    new Set([
+      "rifampin",
+      "carbamazepine",
+      "phenytoin",
+      "phenobarbital",
+      "st john's wort",
+      "enzalutamide",
+    ]),
+  ],
+  ["CYP3A4", "inducer", "moderate", new Set(["efavirenz"])],
+];
+
+/** Strength words qualifying a label phrase ("strong or moderate CYP2C19 inhibitors"). */
+export function labelStrengthQualifiers(prefix: string): Set<string> {
+  const m = prefix.match(STRENGTH_PREFIX_RE);
+  if (!m?.[1]) return new Set();
+  const out = new Set<string>();
+  for (const word of m[1].toLowerCase().match(/[a-z]+/g) ?? []) {
+    if (STRENGTH_SYNONYMS[word]) out.add(STRENGTH_SYNONYMS[word]);
+  }
+  return out;
+}
+
+/** True if an ingredient is FDA-classified at one of *strengths* for (enzyme, role). */
+export function cypStrengthSatisfied(
+  ingredients: string[],
+  enzyme: string,
+  role: string,
+  strengths: Set<string>,
+): boolean {
+  const ingSet = new Set(
+    ingredients.map((i) => String(i).toLowerCase().split(/\s+/).filter(Boolean).join(" ")),
+  );
+  return CYP_STRENGTH_DRUGS.some(
+    ([e, r, strength, members]) =>
+      e === enzyme &&
+      r === role &&
+      strengths.has(strength) &&
+      [...ingSet].some((ing) => members.has(ing)),
+  );
 }
 
 export function extractCypRoles(
@@ -395,6 +563,49 @@ function cypRolePatterns(enzyme: string, role: "substrate" | "inhibitor" | "indu
       "i",
     ),
   ];
+}
+
+/**
+ * The label sentence that warns about (enzyme, role) for the other drug, or "".
+ *
+ * Skipped: passages reporting the absence of a clinically relevant effect, substrate
+ * statements scoped to a pharmacologic class the other drug is not in, and (under
+ * Contraindications) strength-qualified phrases ("strong CYP3A4 inhibitors") the other
+ * drug is not FDA-classified for.
+ */
+function enzymeMatchSentence(
+  text: string,
+  enzyme: string,
+  role: "substrate" | "inhibitor" | "inducer",
+  section: string,
+  otherTerms: string[],
+  otherClasses: string[],
+): string {
+  for (const pattern of cypRolePatterns(enzyme, role)) {
+    const scan = new RegExp(pattern.source, "gi");
+    let match: RegExpExecArray | null;
+    while ((match = scan.exec(text)) !== null) {
+      const [start, end] = sentenceBounds(text, match.index);
+      const following = text.slice(end).trimStart().split(SENTENCE_SPLIT_RE);
+      const window = [
+        text.slice(start, end),
+        ...following.slice(0, REASSURANCE_LOOKAHEAD_SENTENCES),
+      ].join(" ");
+      if (isReassuringLabelText(window)) continue;
+      if (role === "substrate") {
+        const scope = namedClassTerms(text.slice(start, match.index));
+        if (scope.length > 0 && !scope.some((phrase) => otherClasses.includes(phrase))) continue;
+      }
+      if (section === "contraindications") {
+        const strengths = labelStrengthQualifiers(text.slice(start, match.index));
+        if (strengths.size > 0 && !cypStrengthSatisfied(otherTerms, enzyme, role, strengths)) {
+          continue;
+        }
+      }
+      return clipExcerpt(text.slice(start, end));
+    }
+  }
+  return "";
 }
 
 const SYMPTOM_SYNONYMS: Record<string, string[]> = {
@@ -553,17 +764,18 @@ export function findCoMedicationMentions(
         if (!hit) {
           for (const [enzyme, role] of cypRoles[j]) {
             if (ownCyp.has(`${enzyme}|${role}`)) continue;
-            for (const pattern of cypRolePatterns(enzyme, role)) {
-              if (pattern.test(text)) {
-                hit = {
-                  term: `${enzyme} ${role}`,
-                  excerpt: mentionExcerpt(text, pattern),
-                  matchType: "enzyme",
-                };
-                break;
-              }
+            const excerpt = enzymeMatchSentence(
+              text,
+              enzyme,
+              role,
+              section,
+              terms[j],
+              classTerms[j],
+            );
+            if (excerpt) {
+              hit = { term: `${enzyme} ${role}`, excerpt, matchType: "enzyme" };
+              break;
             }
-            if (hit) break;
           }
         }
         if (hit) {
