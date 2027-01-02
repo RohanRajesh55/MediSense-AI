@@ -57,14 +57,14 @@ MediSense-AI searches recruiting (or active/completed fallback) ClinicalTrials.g
 
 # Evaluation and Reproducibility
 
-An offline deterministic benchmark (`evals/run_evals.py`) executes 60 clinical vignettes across four suites (`red_flag_emergency`, `red_flag_control`, `drug_safety`, `citation_grounding`) using mocked HTTP transports, achieving **60/60 (100.0%)** overall accuracy:
+An offline deterministic benchmark (`evals/run_evals.py`) executes 76 clinical vignettes across four suites (`red_flag_emergency`, `red_flag_control`, `drug_safety`, `citation_grounding`) using mocked HTTP transports, achieving **76/76 (100.0%)** overall accuracy:
 
 | Evaluation Metric | MediSense-AI | Naive Keyword Baseline |
 | :--- | :---: | :---: |
-| Overall Benchmark Pass Rate (60 vignettes) | **100.0%** (60/60) | -- |
-| Emergency Red-Flag Recall (24 cases) | **100.0%** | 100.0% |
-| Negation & Context Control False-Positive Rate (22 cases) | **0.0%** | 100.0% |
-| Triage F1 Score (46 triage vignettes) | **100.0%** | 68.6% |
+| Overall Benchmark Pass Rate (76 vignettes) | **100.0%** (76/76) | -- |
+| Emergency Red-Flag Recall (34 cases) | **100.0%** | 100.0% |
+| Negation & Context Control False-Positive Rate (28 cases) | **0.0%** | 100.0% |
+| Triage F1 Score (62 triage vignettes) | **100.0%** | 70.8% |
 | RxNorm + OpenFDA Label/Synonym Accuracy (8 cases) | **100.0%** | -- |
 | Hallucinated Citation & Disclaimer Catch Rate (6 cases) | **100.0%** | -- |
 

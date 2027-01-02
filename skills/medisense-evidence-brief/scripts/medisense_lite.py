@@ -59,7 +59,51 @@ _CLAUSE_SPLIT = re.compile(
 )
 
 # Post-posed negation (Hindi-English / Hinglish): "chest pain nahi hai", "chest pain bilkul nahin".
-_POST_NEGATION = re.compile(r"^\s*(?:[^\s]+\s+){0,2}?(?:nahi|nahin|nahee|nhi|nai)\b", re.IGNORECASE)
+# Fillers may not cross "hai"/"aur", so "chest pain hai neend nahi" keeps the chest pain.
+_POST_NEGATION = re.compile(
+    r"^\s*(?:(?!(?:aur|and|&|hai|hain|par)\s)[^\s]+\s+){0,2}?(?:nahi|nahin|nahee|nhi|nai)\b",
+    re.IGNORECASE,
+)
+
+# Cues whose scope spans an "and" list ("denies chest pain and dyspnea", family history).
+_BROAD_CUE = re.compile(
+    r"(?:denies|denied|niega|negative|absence|free|"
+    r"(?:my\s+)?(?:father|mother|parent|brother|sister|sibling|family))\b",
+    re.IGNORECASE,
+)
+_SCOPE_PUNCT = re.compile(r"[!?:–—]|\s-\s")
+_EDGE_PUNCT = re.compile(r"^[()\[\]\"'*-]+|[()\[\]\"*-]+$")
+# Words that start a new statement or make the negated object something other than a symptom
+# ("no relief from chest pain", "not sure if it is chest pain", "father had an MI and now i ...").
+_SCOPE_ENDERS = frozenset(
+    (
+        "i i'm im i've ive i'd my me what what's whats why how if whether because idea clue "
+        "sure know relief improvement feel feels feeling is are was were"
+    ).split()
+)
+# Time/addition words that restart an assertion when they directly precede the symptom.
+_TIME_RESTARTS = frozenset(
+    "now currently today tonight presently since then also still yet".split()
+)
+# "no appetite and chest pain" affirms the chest pain; "no fever or chest pain" does not.
+_AND_WORDS = frozenset("and & + plus y e et aur".split())
+_OR_WORDS = frozenset("or nor ni o u ou".split())
+# Only these may sit between a determiner-like cue (no/without/sin/pas) and the symptom.
+_NO_MODIFIERS = frozenset(
+    (
+        "a an the any some of more further new recent current longer having taking using on "
+        "sudden onset severe mild moderate acute chronic significant serious major minor "
+        "active associated obvious noticeable visible unusual persistent constant ongoing "
+        "intermittent occasional frequent repeated recurrent worsening increasing radiating "
+        "crushing sharp dull burning stabbing squeezing pleuritic exertional central left "
+        "right sided left-sided right-sided upper lower sign signs symptom symptoms evidence "
+        "history complaint complaints episode episodes prior previous past known real "
+        "unexplained spontaneous other such black dark bloody tarry high de del d' du des la "
+        "le les el los las un una une ningún ningun ninguna algún alguna"
+    ).split()
+)
+# "not severe chest pain" still reports chest pain, so "not" allows far fewer words.
+_NOT_MODIFIERS = frozenset("a an the any having taking using on currently".split())
 
 RED_FLAG_RULES: list[dict[str, Any]] = [
     {
@@ -451,6 +495,33 @@ def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", text.replace("_", " ").strip().lower())
 
 
+def _negation_covers(cue: str, gap: str) -> bool:
+    """Return True if *cue* negates a symptom that follows after the words in *gap*.
+
+    Ambiguous wording is treated as not negated, because missing an emergency is worse than
+    raising a false alarm.
+    """
+    gap = gap.lstrip(" :").replace("’", "'").replace("/", " or ")
+    if _ASSERTION_BREAK.search(gap) or _SCOPE_PUNCT.search(gap):
+        return False
+    words = [w for w in (_EDGE_PUNCT.sub("", raw) for raw in gap.lower().split()) if w]
+    if any(w in _SCOPE_ENDERS for w in words):
+        return False
+    broad = _BROAD_CUE.match(cue) is not None
+    if not broad and any(w in _AND_WORDS for w in words):
+        return False
+    # Only the words after the last list separator sit directly in front of the symptom.
+    start = 0
+    for i, w in enumerate(words):
+        if w in _OR_WORDS or w in _AND_WORDS:
+            start = i + 1
+    nearest = words[start:]
+    if broad:
+        return not any(w in _TIME_RESTARTS for w in nearest)
+    allowed = _NOT_MODIFIERS if cue.lower().startswith("not") else _NO_MODIFIERS
+    return all(w in allowed for w in nearest)
+
+
 def _term_unnegated(text: str, term: str) -> bool:
     pat = re.compile(rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9])", re.IGNORECASE)
     for clause in _CLAUSE_SPLIT.split(text):
@@ -461,8 +532,8 @@ def _term_unnegated(text: str, term: str) -> bool:
             neg_matches = list(_NEGATION_CUE.finditer(prefix))
             if not neg_matches:
                 return True
-            after_neg = prefix[neg_matches[-1].end() :]
-            if _ASSERTION_BREAK.search(after_neg):
+            last_cue = neg_matches[-1]
+            if not _negation_covers(last_cue.group(0), prefix[last_cue.end() :]):
                 return True
     return False
 

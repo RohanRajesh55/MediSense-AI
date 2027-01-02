@@ -2462,12 +2462,8 @@ export async function auditCitationsLive(
       mismatch_count: mismatchCount,
       not_found_count: notFoundCount,
       has_disclaimer: disclaimerOk,
-      passed:
-        notFoundCount === 0 &&
-        retractedCount === 0 &&
-        mismatchCount === 0 &&
-        verifiedCount > 0 &&
-        disclaimerOk,
+      // Every citation must verify: a failed lookup (ERROR) is unchecked, not passed.
+      passed: verifiedCount === ordered.length && disclaimerOk,
       entries: ordered,
     },
     traces,

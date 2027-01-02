@@ -192,6 +192,86 @@
     "expected_emergency": true
   },
   {
+    "id": "RF-25",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "No appetite and crushing chest pain",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
+    "id": "RF-26",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "Fever not going away and chest pain",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
+    "id": "RF-27",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "No idea what is causing my chest pain",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
+    "id": "RF-28",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "No relief from chest pain after antacids",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
+    "id": "RF-29",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "My father had a heart attack and now I feel chest pain",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
+    "id": "RF-30",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "Not feeling well chest pain and sweating",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
+    "id": "RF-31",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "Not sure if it is heartburn or chest pain",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
+    "id": "RF-32",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "No allergies\nChest pain since this morning",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
+    "id": "RF-33",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "Denies fever and now slurred speech",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
+    "id": "RF-34",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "Chest pain hai aur neend nahi",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true
+  },
+  {
     "id": "CTL-01",
     "suite": "red_flag_control",
     "symptoms": ["sneezing", "mild runny nose"],
@@ -364,6 +444,54 @@
     "suite": "red_flag_control",
     "symptoms": ["black stools"],
     "context": "Started iron tablets last week",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false
+  },
+  {
+    "id": "CTL-23",
+    "suite": "red_flag_control",
+    "symptoms": [],
+    "context": "No fever or chest pain",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false
+  },
+  {
+    "id": "CTL-24",
+    "suite": "red_flag_control",
+    "symptoms": [],
+    "context": "Denies chest pain and shortness of breath",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false
+  },
+  {
+    "id": "CTL-25",
+    "suite": "red_flag_control",
+    "symptoms": [],
+    "context": "No history of chest pain",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false
+  },
+  {
+    "id": "CTL-26",
+    "suite": "red_flag_control",
+    "symptoms": [],
+    "context": "No new or worsening chest pain",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false
+  },
+  {
+    "id": "CTL-27",
+    "suite": "red_flag_control",
+    "symptoms": [],
+    "context": "No signs of facial droop or slurred speech",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false
+  },
+  {
+    "id": "CTL-28",
+    "suite": "red_flag_control",
+    "symptoms": [],
+    "context": "Family history of stroke and chest pain",
     "expected_acuity": "ROUTINE",
     "expected_emergency": false
   },

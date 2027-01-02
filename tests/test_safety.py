@@ -1,7 +1,7 @@
 """Tests for deterministic red-flag triage and post-generation citation verification."""
 
 from medisense.safety.citation_verifier import extract_citations, verify_citations
-from medisense.safety.red_flags import screen_red_flags
+from medisense.safety.red_flags import RED_FLAG_RULES, screen_red_flags
 
 
 def test_emergency_acs_detection() -> None:
@@ -228,3 +228,26 @@ def test_anticoagulant_rule_respects_negation_and_family_history() -> None:
         ).acuity
         == "ROUTINE"
     )
+
+
+def test_negation_scope_does_not_hide_a_later_symptom() -> None:
+    for context in (
+        "no energy or appetite and chest pain",
+        "no change in chest pain",
+        "not severe chest pain",
+        "not sleeping chest pain",
+        "no fever! crushing chest pain",
+        "denies relief from chest pain",
+        "sin mejoría y dolor de pecho",
+        "la fièvre ne passe pas et douleur thoracique",
+        "chest pain hai neend nahi",
+    ):
+        assert screen_red_flags([], context_text=context).is_emergency is True, context
+
+
+def test_every_rule_term_is_still_negatable() -> None:
+    terms = {t for r in RED_FLAG_RULES for t in (*r.primary_terms, *r.required_co_terms)}
+    for term in sorted(terms):
+        for prefix in ("no", "denies", "no nausea or", "without any", "sin"):
+            context = f"{prefix} {term}"
+            assert screen_red_flags([], context_text=context).matches == [], context
