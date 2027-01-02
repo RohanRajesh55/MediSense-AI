@@ -366,26 +366,36 @@ def is_reassuring_label_text(text: str) -> bool:
 
 
 _STRENGTH_SYNONYMS = {"strong": "strong", "potent": "strong", "moderate": "moderate"}
+# Labels may repeat the enzyme name between the strength word and the matched phrase ("strong
+# cytochrome CYP3A4 inhibitors", "strong cytochrome P450 3A4 (CYP3A4) inhibitors"). Only
+# enzyme-name tokens and brackets may intervene: in "Strong CYP3A inhibitors (e.g., ...)
+# CYP3A inducers" (ranolazine) the strength word does not qualify the inducers.
 _STRENGTH_PREFIX_RE = re.compile(
-    r"((?:\b(?:strong|potent|moderate)\b[\s,/]*(?:or|and)?[\s,/]*)+)$", re.IGNORECASE
+    r"((?:\b(?:strong|potent|moderate)\b[\s,/]*(?:or|and|to)?[\s,/]*)+)"
+    r"(?:[\s()\[\]]|cytochrome|cyp|p-?450|\d[a-z]\d*(?:/\d)?)*$",
+    re.IGNORECASE,
 )
 
 # FDA strength classifications for the inhibitors and inducers above, from the same FDA
 # table. Drugs FDA lists as weak, or does not classify, appear in neither set, so a label
-# phrase qualified with "strong" (or "strong or moderate") does not match them.
+# phrase qualified with "strong" (or "strong or moderate") does not match them. Saquinavir
+# is absent because FDA lists only "saquinavir and ritonavir". Ciprofloxacin is moderate for
+# CYP1A2 although the tizanidine label (section 7.1) calls it strong: that label names it,
+# which _label_contraindicates_by_name in safety/co_medications.py honors for that label only.
 _CYP_STRENGTH_DRUGS: dict[tuple[str, str, str], frozenset[str]] = {
-    ("CYP1A2", "inhibitor", "strong"): frozenset({"fluvoxamine", "ciprofloxacin"}),
+    ("CYP1A2", "inhibitor", "strong"): frozenset({"fluvoxamine"}),
+    ("CYP1A2", "inhibitor", "moderate"): frozenset({"ciprofloxacin"}),
     ("CYP1A2", "inducer", "moderate"): frozenset({"rifampin", "phenytoin"}),
     ("CYP2C8", "inhibitor", "strong"): frozenset({"gemfibrozil"}),
     ("CYP2C8", "inhibitor", "moderate"): frozenset({"clopidogrel"}),
     ("CYP2C9", "inhibitor", "moderate"): frozenset({"fluconazole", "amiodarone", "miconazole"}),
-    ("CYP2C9", "inducer", "moderate"): frozenset({"rifampin", "carbamazepine"}),
-    ("CYP2C19", "inhibitor", "strong"): frozenset({"fluvoxamine", "fluconazole", "ticlopidine"}),
-    ("CYP2C19", "inhibitor", "moderate"): frozenset(
-        {"omeprazole", "esomeprazole", "fluoxetine", "voriconazole"}
+    ("CYP2C9", "inducer", "moderate"): frozenset({"rifampin"}),
+    ("CYP2C19", "inhibitor", "strong"): frozenset(
+        {"fluvoxamine", "fluconazole", "fluoxetine", "ticlopidine"}
     ),
+    ("CYP2C19", "inhibitor", "moderate"): frozenset({"voriconazole"}),
     ("CYP2C19", "inducer", "strong"): frozenset({"rifampin"}),
-    ("CYP2C19", "inducer", "moderate"): frozenset({"phenytoin", "st john's wort"}),
+    ("CYP2C19", "inducer", "moderate"): frozenset({"phenytoin"}),
     ("CYP2D6", "inhibitor", "strong"): frozenset(
         {"fluoxetine", "paroxetine", "bupropion", "quinidine", "terbinafine"}
     ),
@@ -402,23 +412,15 @@ _CYP_STRENGTH_DRUGS: dict[tuple[str, str, str], frozenset[str]] = {
             "nefazodone",
             "telithromycin",
             "nelfinavir",
-            "saquinavir",
         }
     ),
     ("CYP3A4", "inhibitor", "moderate"): frozenset(
-        {"erythromycin", "diltiazem", "verapamil", "fluconazole", "cyclosporine"}
+        {"erythromycin", "diltiazem", "verapamil", "fluconazole"}
     ),
     ("CYP3A4", "inducer", "strong"): frozenset(
-        {
-            "rifampin",
-            "carbamazepine",
-            "phenytoin",
-            "phenobarbital",
-            "st john's wort",
-            "enzalutamide",
-        }
+        {"rifampin", "carbamazepine", "phenytoin", "st john's wort", "enzalutamide"}
     ),
-    ("CYP3A4", "inducer", "moderate"): frozenset({"efavirenz"}),
+    ("CYP3A4", "inducer", "moderate"): frozenset({"efavirenz", "phenobarbital"}),
 }
 
 
@@ -434,6 +436,12 @@ def label_strength_qualifiers(prefix: str) -> frozenset[str]:
     )
 
 
+def label_strength_words(text: str) -> frozenset[str]:
+    """Every strength word in *text*, including "weak"."""
+    words = re.findall(r"\b(?:strong|potent|moderate|weak)\b", text.lower())
+    return frozenset(_STRENGTH_SYNONYMS.get(w, w) for w in words)
+
+
 def cyp_strength_satisfied(
     ingredients: Sequence[str], enzyme: str, role: str, strengths: Iterable[str]
 ) -> bool:
@@ -441,6 +449,38 @@ def cyp_strength_satisfied(
     ing_set = {" ".join(str(i).lower().split()) for i in ingredients if i}
     return any(
         bool(ing_set & _CYP_STRENGTH_DRUGS.get((enzyme, role, s), frozenset())) for s in strengths
+    )
+
+
+# "Coadministration with eliglustat is contraindicated in subjects ... taking strong or
+# moderate CYP2D6 inhibitors" (itraconazole): the enzyme phrase is a condition on a third drug.
+_THIRD_DRUG_CONDITION_RE = re.compile(
+    r"^.*\b(?:co-?administration|concomitant\s+(?:use|administration))\s+with\s+(.+?)"
+    r"\s+(?:is|are)\s+contraindicated\s+in\s+(?:subjects|patients)\b[^;:]*"
+    r"\b(?:taking|receiving)\b[^,;:]*$",
+    re.IGNORECASE,
+)
+
+
+def third_drug_condition(prefix: str) -> str:
+    """Drug(s) whose contraindication depends on the enzyme phrase following *prefix*, or ""."""
+    m = _THIRD_DRUG_CONDITION_RE.search(prefix)
+    return m.group(1) if m else ""
+
+
+# Substrates that labels give as examples but the role table above does not carry, used only
+# to recognize such a list (posaconazole: "CYP3A4 substrates (pimozide, quinidine)").
+_LISTED_SUBSTRATES = frozenset(
+    {"pimozide", "thioridazine", "cisapride", "ergotamine", "dihydroergotamine"}
+)
+
+
+def names_cyp_substrate(text: str, enzyme: str) -> bool:
+    """True if *text* names individual substrates of *enzyme* rather than substrates at large."""
+    low = text.lower()
+    return any(
+        re.search(rf"(?<![a-z0-9]){re.escape(name)}(?![a-z0-9])", low)
+        for name in _CYP_ROLE_DRUGS.get((enzyme, "substrate"), frozenset()) | _LISTED_SUBSTRATES
     )
 
 

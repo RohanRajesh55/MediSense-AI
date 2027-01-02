@@ -497,6 +497,211 @@ def test_reassuring_and_negated_label_passages_are_not_reported() -> None:
     assert [(m.match_type, m.matched_term) for m in flu_warn] == [("enzyme", "CYP3A4 substrate")]
 
 
+# Second review round: wording quoted from the live openFDA labels for ivabradine,
+# itraconazole, ranolazine, tizanidine, ramelteon, mavacamten, lurasidone and lomitapide.
+IVABRADINE_CONTRA = (
+    "4 CONTRAINDICATIONS Ivabradine tablets are contraindicated in patients with: Pacemaker "
+    "dependence (heart rate maintained exclusively by the pacemaker) [see Drug Interactions "
+    "(7.3) ] Concomitant use of strong cytochrome P450 3A4 (CYP3A4) inhibitors [see Drug "
+    "Interactions (7.1) ] Heart rate maintained exclusively by the pacemaker ( 4 ) In "
+    "combination with strong cytochrome CYP3A4 inhibitors ( 4 )"
+)
+ITRACONAZOLE_CONTRA = (
+    "Drug Interactions: Coadministration of a number of CYP3A4 substrates are contraindicated "
+    "with itraconazole. Some examples of drugs for which plasma concentrations increase are: "
+    "methadone, disopyramide, dofetilide, dronedarone, quinidine, isavuconazole, ergot "
+    "alkaloids (such as dihydroergotamine, ergometrine (ergonovine), ergotamine, "
+    "methylergometrine (methylergonovine), irinotecan, lurasidone, oral midazolam, pimozide, "
+    "triazolam, felodipine, nisoldipine, ivabradine, ranolazine, eplerenone, "
+    "cisapride,naloxegol, lomitapide, lovastatin, simvastatin, avanafil, ticagrelor, "
+    "finerenone, voclosporin. In addition, coadministration with colchicine, fesoterodine, and "
+    "solifenacin is contraindicated in subjects with varying degrees of renal or hepatic "
+    "impairment, and coadministration with eliglustat is contraindicated in subjects that are "
+    "poor or intermediate metabolizers of CYP2D6 and in subjects taking strong or moderate "
+    "CYP2D6 inhibitors. (See PRECAUTIONS: Drug Interactions Section for specific examples.)"
+)
+TIZANIDINE_CONTRA = (
+    "4 CONTRAINDICATIONS Tizanidine is contraindicated in patients: • taking strong CYP1A2 "
+    "inhibitors [see Drug Interactions ( 7.1 )]."
+)
+TIZANIDINE_DDI = (
+    "7.1 Strong CYP1A2 Inhibitors Concomitant use of tizanidine with strong cytochrome P450 "
+    "1A2 (CYP1A2) inhibitors (e.g., fluvoxamine, ciprofloxacin) is contraindicated. 7.2 "
+    "Moderate or Weak CYP1A2 Inhibitors Concomitant use of tizanidine with moderate or weak "
+    "CYP1A2 inhibitors (e.g., zileuton, cimetidine, famotidine) should be avoided."
+)
+LURASIDONE_CONTRA = (
+    "• Strong CYP3A4 inducers (e.g., rifampin, avasimibe, St. John’s wort, phenytoin, "
+    "carbamazepine, etc.) [see Drug Interactions ( 7.1 )]."
+)
+
+
+def _contra(label: str, text: str, other: str, classes: list[str] | None = None, ddi: str = ""):
+    """(match_type, matched_term, excerpt) of *other* in the contraindications of *label*."""
+    from medisense.safety.co_medications import find_co_medication_mentions
+
+    [found, _] = find_co_medication_mentions(
+        [_rep(label), _rep(other, classes)],
+        [
+            {"drug_interactions": ddi, "contraindications": text},
+            {"drug_interactions": "", "contraindications": ""},
+        ],
+    )
+    return [
+        (m.match_type, m.matched_term, m.excerpt)
+        for m in found
+        if m.section == "contraindications"
+    ]
+
+
+def test_strength_word_counts_across_the_enzyme_name() -> None:
+    """Round 2, item 1: "strong cytochrome CYP3A4 inhibitors" is strength-qualified."""
+    from medisense.connectors.text_utils import label_strength_qualifiers
+
+    for prefix in (
+        "In combination with strong cytochrome ",
+        "Concomitant use of strong cytochrome P450 3A4 (",
+        "Concomitant use of strong ",
+    ):
+        assert label_strength_qualifiers(prefix) == {"strong"}, prefix
+    for prefix in ("with strong or moderate ", "Moderate to strong cytochrome P450 "):
+        assert label_strength_qualifiers(prefix) == {"strong", "moderate"}, prefix
+
+    cyp3a = ["Cytochrome P450 3A4 Inhibitors"]
+    for other in ("amiodarone", "diltiazem", "ranolazine", "mirabegron"):
+        assert _contra("ivabradine", IVABRADINE_CONTRA, other, cyp3a) == [], other
+    assert [m[:2] for m in _contra("ivabradine", IVABRADINE_CONTRA, "clarithromycin")] == [
+        ("enzyme", "CYP3A4 inhibitor")
+    ]
+
+    # Another phrase's strength word does not carry over: ranolazine contraindicates all
+    # CYP3A inducers, so the moderate inducer efavirenz is still reported.
+    ranolazine = (
+        "Strong CYP3A inhibitors (e.g., ketoconazole, clarithromycin, nelfinavir) ( 4 , 7.1 ) "
+        "CYP3A inducers (e.g., rifampin, phenobarbital, St. John's wort) ( 4 , 7.1 )"
+    )
+    assert [m[:2] for m in _contra("ranolazine", ranolazine, "efavirenz")] == [
+        ("enzyme", "CYP3A4 inducer")
+    ]
+
+
+def test_contraindication_conditional_on_a_third_drug_is_not_reported_for_the_pair() -> None:
+    """Round 2, item 2: itraconazole + eliglustat "in subjects taking" CYP2D6 inhibitors."""
+    for other in ("fluoxetine", "paroxetine", "mirabegron"):
+        assert _contra("itraconazole", ITRACONAZOLE_CONTRA, other) == [], other
+
+    # The third drug itself is the pair the sentence is about.
+    assert [m[:2] for m in _contra("itraconazole", ITRACONAZOLE_CONTRA, "eliglustat")] == [
+        ("direct", "eliglustat")
+    ]
+    # The same condition about the label's own drug (constructed wording) applies to the pair.
+    own = (
+        "Coadministration with eliglustat is contraindicated in subjects taking strong or "
+        "moderate CYP2D6 inhibitors."
+    )
+    assert [m[:2] for m in _contra("eliglustat", own, "fluoxetine")] == [
+        ("enzyme", "CYP2D6 inhibitor")
+    ]
+
+
+def test_enumerated_substrate_list_requires_the_drug_to_be_named() -> None:
+    """Round 2, item 3: "Some examples ... lovastatin, simvastatin" is not every substrate."""
+    for other in ("warfarin", "tramadol", "apixaban", "atorvastatin"):
+        assert _contra("itraconazole", ITRACONAZOLE_CONTRA, other) == [], other
+    assert [m[:2] for m in _contra("itraconazole", ITRACONAZOLE_CONTRA, "simvastatin")] == [
+        ("direct", "simvastatin")
+    ]
+
+    # The list may sit in the matched sentence (posaconazole); a statement that names no
+    # substrate (ketoconazole) still covers them all.
+    posaconazole = (
+        "CYP3A4 substrates (pimozide, quinidine): can result in QTc interval prolongation and "
+        "cases of torsades de pointes (TdP) ( 4.3 , 5.2 , 7.2 )"
+    )
+    assert _contra("posaconazole", posaconazole, "warfarin") == []
+    ketoconazole = (
+        "Coadministration of a number of CYP3A4 substrates is contraindicated with ketoconazole "
+        "tablets. Coadministration with ketoconazole can cause elevated plasma concentrations "
+        "of these drugs and may increase or prolong both therapeutic and adverse effects."
+    )
+    assert [m[:2] for m in _contra("ketoconazole", ketoconazole, "warfarin")] == [
+        ("enzyme", "CYP3A4 substrate")
+    ]
+
+
+def test_strength_table_matches_the_fda_table() -> None:
+    """Round 2, item 4: entries realigned with FDA's table (content current 05/29/2026)."""
+    from medisense.connectors.text_utils import cyp_strength_satisfied
+
+    for drug, enzyme, role, strength in (
+        ("phenobarbital", "CYP3A4", "inducer", "moderate"),
+        ("ciprofloxacin", "CYP1A2", "inhibitor", "moderate"),
+        ("fluoxetine", "CYP2C19", "inhibitor", "strong"),
+        ("omeprazole", "CYP2C19", "inhibitor", None),  # weak
+        ("esomeprazole", "CYP2C19", "inhibitor", None),  # not listed
+        ("saquinavir", "CYP3A4", "inhibitor", None),  # only "saquinavir and ritonavir"
+        ("carbamazepine", "CYP2C9", "inducer", None),  # weak
+        ("st john's wort", "CYP2C19", "inducer", None),  # listed for CYP3A only
+    ):
+        for s in ("strong", "moderate"):
+            assert cyp_strength_satisfied([drug], enzyme, role, [s]) == (s == strength), drug
+
+    assert _contra("lurasidone", LURASIDONE_CONTRA, "phenobarbital") == []
+    mavacamten = (
+        "• Moderate to strong CYP2C19 inducers or moderate to strong CYP3A4 inducers [see "
+        "Warnings and Precautions (5.2) , Drug Interactions (7.1) ]"
+    )
+    assert [m[:2] for m in _contra("mavacamten", mavacamten, "phenobarbital")] == [
+        ("enzyme", "CYP3A4 inducer")
+    ]
+
+    # The tizanidine label itself names ciprofloxacin as a contraindicated strong inhibitor...
+    assert [
+        m[:2] for m in _contra("tizanidine", TIZANIDINE_CONTRA, "ciprofloxacin", ddi=TIZANIDINE_DDI)
+    ] == [("enzyme", "CYP1A2 inhibitor")]
+    # ...but other labels' "strong CYP1A2 inhibitor" wording does not extend to it, nor does a
+    # sentence that names the drug at another strength (constructed wording).
+    ramelteon = (
+        "Fluvoxamine (strong CYP1A2 inhibitor): Increases AUC for ramelteon and should not be "
+        "used in combination. ( 7.1 )"
+    )
+    assert _contra("ramelteon", ramelteon, "ciprofloxacin") == []
+    mixed = (
+        "Strong CYP1A2 inhibitors: contraindicated ( 7.1 ) Moderate CYP1A2 inhibitors (e.g., "
+        "ciprofloxacin): reduce dose ( 7.2 )"
+    )
+    assert _contra("tizanidine", TIZANIDINE_CONTRA, "ciprofloxacin", ddi=mixed) == []
+
+
+def test_excerpt_is_not_cut_at_a_capitalized_abbreviation() -> None:
+    """Round 2, item 5: "St. John's wort" stays inside its sentence."""
+    from medisense.safety.co_medications import _SENTENCE_RE
+
+    assert _contra("lurasidone", LURASIDONE_CONTRA, "enzalutamide") == [
+        ("enzyme", "CYP3A4 inducer", LURASIDONE_CONTRA)
+    ]
+    assert _contra("lurasidone", LURASIDONE_CONTRA, "rifampin") == [
+        ("direct", "rifampin", LURASIDONE_CONTRA)
+    ]
+    assert _SENTENCE_RE.split("Contains FD&C Yellow No. 5. Ask Dr. Smith. Stop use.") == [
+        "Contains FD&C Yellow No. 5.",
+        "Ask Dr. Smith.",
+        "Stop use.",
+    ]
+
+
+def test_cyclosporine_is_a_weak_cyp3a_inhibitor() -> None:
+    """Round 2, item 6: FDA lists cyclosporine as weak, so "moderate or strong" excludes it."""
+    lomitapide = (
+        "Concomitant administration of JUXTAPID with moderate or strong CYP3A4 inhibitors, as "
+        "this can increase JUXTAPID exposure [see Warnings and Precautions (5.6) ]."
+    )
+    assert _contra("lomitapide", lomitapide, "cyclosporine") == []
+    assert [m[:2] for m in _contra("lomitapide", lomitapide, "diltiazem")] == [
+        ("enzyme", "CYP3A4 inhibitor")
+    ]
+
+
 def test_rxclass_cyp_role_survives_for_a_drug_outside_the_curated_table() -> None:
     """Review defect 5 parity: RxClass-only roles (no ATC codes, no curated entry)."""
     from medisense.connectors.text_utils import extract_cyp_roles

@@ -173,10 +173,19 @@ const MIN_MENTION_TERM_LEN = 3;
 // Label sentences following the matched one that are scanned for a "no clinically relevant
 // effect" conclusion (labels describe the interaction study first, the conclusion after).
 const REASSURANCE_LOOKAHEAD_SENTENCES = 2;
-const SENTENCE_SPLIT_RE = /(?<=[.!?])\s+/;
+// The period of a capitalized abbreviation ("St. John's wort") does not end a sentence.
+const SENTENCE_SPLIT_RE = /(?<=[.!?])(?<!\b(?:St|Dr|Mr|Ms|No)\.)\s+/;
 
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function wordPattern(term: string): RegExp {
+  return new RegExp(`(?<![a-z0-9])${escapeRegex(term)}(?![a-z0-9])`, "i");
+}
+
+function namesAny(text: string, terms: string[]): boolean {
+  return terms.some((t) => wordPattern(t).test(text));
 }
 
 export function cleanLabelText(values: string[] | string | undefined | null): string {
@@ -204,7 +213,7 @@ function mentionExcerpt(text: string, pattern: RegExp): string {
 
 /** Start/end offsets of the sentence of *text* containing *index*. */
 function sentenceBounds(text: string, index: number): [number, number] {
-  const re = /(?<=[.!?])\s+/g;
+  const re = new RegExp(SENTENCE_SPLIT_RE.source, "g");
   let start = 0;
   let end = text.length;
   let sep: RegExpExecArray | null;
@@ -405,27 +414,36 @@ const STRENGTH_SYNONYMS: Record<string, string> = {
   potent: "strong",
   moderate: "moderate",
 };
-const STRENGTH_PREFIX_RE = /((?:\b(?:strong|potent|moderate)\b[\s,/]*(?:or|and)?[\s,/]*)+)$/i;
+// Labels may repeat the enzyme name between the strength word and the matched phrase ("strong
+// cytochrome CYP3A4 inhibitors", "strong cytochrome P450 3A4 (CYP3A4) inhibitors"). Only
+// enzyme-name tokens and brackets may intervene: in "Strong CYP3A inhibitors (e.g., ...)
+// CYP3A inducers" (ranolazine) the strength word does not qualify the inducers.
+const STRENGTH_PREFIX_RE =
+  /((?:\b(?:strong|potent|moderate)\b[\s,/]*(?:or|and|to)?[\s,/]*)+)(?:[\s()\[\]]|cytochrome|cyp|p-?450|\d[a-z]\d*(?:\/\d)?)*$/i;
 
 // FDA strength classifications for the inhibitors and inducers above, from the same FDA
 // table. Drugs FDA lists as weak, or does not classify, appear in neither set, so a label
-// phrase qualified with "strong" (or "strong or moderate") does not match them.
+// phrase qualified with "strong" (or "strong or moderate") does not match them. Saquinavir
+// is absent because FDA lists only "saquinavir and ritonavir". Ciprofloxacin is moderate for
+// CYP1A2 although the tizanidine label (section 7.1) calls it strong: that label names it,
+// which labelContraindicatesByName below honors for that label only.
 const CYP_STRENGTH_DRUGS: Array<[string, string, string, Set<string>]> = [
-  ["CYP1A2", "inhibitor", "strong", new Set(["fluvoxamine", "ciprofloxacin"])],
+  ["CYP1A2", "inhibitor", "strong", new Set(["fluvoxamine"])],
+  ["CYP1A2", "inhibitor", "moderate", new Set(["ciprofloxacin"])],
   ["CYP1A2", "inducer", "moderate", new Set(["rifampin", "phenytoin"])],
   ["CYP2C8", "inhibitor", "strong", new Set(["gemfibrozil"])],
   ["CYP2C8", "inhibitor", "moderate", new Set(["clopidogrel"])],
   ["CYP2C9", "inhibitor", "moderate", new Set(["fluconazole", "amiodarone", "miconazole"])],
-  ["CYP2C9", "inducer", "moderate", new Set(["rifampin", "carbamazepine"])],
-  ["CYP2C19", "inhibitor", "strong", new Set(["fluvoxamine", "fluconazole", "ticlopidine"])],
+  ["CYP2C9", "inducer", "moderate", new Set(["rifampin"])],
   [
     "CYP2C19",
     "inhibitor",
-    "moderate",
-    new Set(["omeprazole", "esomeprazole", "fluoxetine", "voriconazole"]),
+    "strong",
+    new Set(["fluvoxamine", "fluconazole", "fluoxetine", "ticlopidine"]),
   ],
+  ["CYP2C19", "inhibitor", "moderate", new Set(["voriconazole"])],
   ["CYP2C19", "inducer", "strong", new Set(["rifampin"])],
-  ["CYP2C19", "inducer", "moderate", new Set(["phenytoin", "st john's wort"])],
+  ["CYP2C19", "inducer", "moderate", new Set(["phenytoin"])],
   [
     "CYP2D6",
     "inhibitor",
@@ -448,29 +466,21 @@ const CYP_STRENGTH_DRUGS: Array<[string, string, string, Set<string>]> = [
       "nefazodone",
       "telithromycin",
       "nelfinavir",
-      "saquinavir",
     ]),
   ],
   [
     "CYP3A4",
     "inhibitor",
     "moderate",
-    new Set(["erythromycin", "diltiazem", "verapamil", "fluconazole", "cyclosporine"]),
+    new Set(["erythromycin", "diltiazem", "verapamil", "fluconazole"]),
   ],
   [
     "CYP3A4",
     "inducer",
     "strong",
-    new Set([
-      "rifampin",
-      "carbamazepine",
-      "phenytoin",
-      "phenobarbital",
-      "st john's wort",
-      "enzalutamide",
-    ]),
+    new Set(["rifampin", "carbamazepine", "phenytoin", "st john's wort", "enzalutamide"]),
   ],
-  ["CYP3A4", "inducer", "moderate", new Set(["efavirenz"])],
+  ["CYP3A4", "inducer", "moderate", new Set(["efavirenz", "phenobarbital"])],
 ];
 
 /** Strength words qualifying a label phrase ("strong or moderate CYP2C19 inhibitors"). */
@@ -482,6 +492,12 @@ export function labelStrengthQualifiers(prefix: string): Set<string> {
     if (STRENGTH_SYNONYMS[word]) out.add(STRENGTH_SYNONYMS[word]);
   }
   return out;
+}
+
+/** Every strength word in *text*, including "weak". */
+function labelStrengthWords(text: string): Set<string> {
+  const words = text.toLowerCase().match(/\b(?:strong|potent|moderate|weak)\b/g) ?? [];
+  return new Set(words.map((w) => STRENGTH_SYNONYMS[w] ?? w));
 }
 
 /** True if an ingredient is FDA-classified at one of *strengths* for (enzyme, role). */
@@ -501,6 +517,26 @@ export function cypStrengthSatisfied(
       strengths.has(strength) &&
       [...ingSet].some((ing) => members.has(ing)),
   );
+}
+
+// "Coadministration with eliglustat is contraindicated in subjects ... taking strong or
+// moderate CYP2D6 inhibitors" (itraconazole): the enzyme phrase is a condition on a third drug.
+const THIRD_DRUG_CONDITION_RE =
+  /^.*\b(?:co-?administration|concomitant\s+(?:use|administration))\s+with\s+(.+?)\s+(?:is|are)\s+contraindicated\s+in\s+(?:subjects|patients)\b[^;:]*\b(?:taking|receiving)\b[^,;:]*$/i;
+
+/** Drug(s) whose contraindication depends on the enzyme phrase following *prefix*, or "". */
+function thirdDrugCondition(prefix: string): string {
+  return prefix.match(THIRD_DRUG_CONDITION_RE)?.[1] ?? "";
+}
+
+// Substrates that labels give as examples but the role table above does not carry, used only
+// to recognize such a list (posaconazole: "CYP3A4 substrates (pimozide, quinidine)").
+const LISTED_SUBSTRATES = ["pimozide", "thioridazine", "cisapride", "ergotamine", "dihydroergotamine"];
+
+/** True if *text* names individual substrates of *enzyme* rather than substrates at large. */
+function namesCypSubstrate(text: string, enzyme: string): boolean {
+  const curated = CYP_ROLE_DRUGS.filter(([e, role]) => e === enzyme && role === "substrate");
+  return namesAny(text, [...curated.flatMap(([, , members]) => [...members]), ...LISTED_SUBSTRATES]);
 }
 
 export function extractCypRoles(
@@ -566,20 +602,52 @@ function cypRolePatterns(enzyme: string, role: "substrate" | "inhibitor" | "indu
 }
 
 /**
+ * True if Drug Interactions names the other drug in a contraindicated *strengths* group.
+ *
+ * Tizanidine 7.1: "strong cytochrome P450 1A2 (CYP1A2) inhibitors (e.g., fluvoxamine,
+ * ciprofloxacin) is contraindicated", while FDA's table lists ciprofloxacin as moderate.
+ */
+function labelContraindicatesByName(
+  interactions: string,
+  enzyme: string,
+  role: "substrate" | "inhibitor" | "inducer",
+  strengths: Set<string>,
+  otherTerms: string[],
+): boolean {
+  return interactions
+    .split(SENTENCE_SPLIT_RE)
+    .some(
+      (sentence) =>
+        sentence.toLowerCase().includes("contraindicated") &&
+        [...labelStrengthWords(sentence)].every((w) => strengths.has(w)) &&
+        namesAny(sentence, otherTerms) &&
+        cypRolePatterns(enzyme, role).some((p) => p.test(sentence)),
+    );
+}
+
+/**
  * The label sentence that warns about (enzyme, role) for the other drug, or "".
  *
  * Skipped: passages reporting the absence of a clinically relevant effect, substrate
- * statements scoped to a pharmacologic class the other drug is not in, and (under
- * Contraindications) strength-qualified phrases ("strong CYP3A4 inhibitors") the other
- * drug is not FDA-classified for.
+ * statements scoped to a pharmacologic class the other drug is not in, and, under
+ * Contraindications:
+ *
+ * - strength-qualified phrases ("strong CYP3A4 inhibitors") the other drug is not
+ *   FDA-classified for, unless the label's own *interactions* text names it;
+ * - phrases that are a condition on a third drug ("with eliglustat ... in subjects
+ *   taking strong or moderate CYP2D6 inhibitors");
+ * - substrate statements that list drugs by name, in that sentence or the next. A listed
+ *   co-medication is already a direct match, so one reaching this point is not listed.
  */
 function enzymeMatchSentence(
   text: string,
   enzyme: string,
   role: "substrate" | "inhibitor" | "inducer",
   section: string,
+  ownTerms: string[],
   otherTerms: string[],
   otherClasses: string[],
+  interactions: string,
 ): string {
   for (const pattern of cypRolePatterns(enzyme, role)) {
     const scan = new RegExp(pattern.source, "gi");
@@ -598,7 +666,19 @@ function enzymeMatchSentence(
       }
       if (section === "contraindications") {
         const strengths = labelStrengthQualifiers(text.slice(start, match.index));
-        if (strengths.size > 0 && !cypStrengthSatisfied(otherTerms, enzyme, role, strengths)) {
+        if (
+          strengths.size > 0 &&
+          !cypStrengthSatisfied(otherTerms, enzyme, role, strengths) &&
+          !labelContraindicatesByName(interactions, enzyme, role, strengths, otherTerms)
+        ) {
+          continue;
+        }
+        const thirdDrug = thirdDrugCondition(text.slice(start, match.index));
+        if (thirdDrug && !namesAny(thirdDrug, [...ownTerms, ...otherTerms])) continue;
+        if (
+          role === "substrate" &&
+          namesCypSubstrate([text.slice(start, end), ...following.slice(0, 1)].join(" "), enzyme)
+        ) {
           continue;
         }
       }
@@ -769,8 +849,10 @@ export function findCoMedicationMentions(
               enzyme,
               role,
               section,
+              terms[i],
               terms[j],
               classTerms[j],
+              sections[i]?.drug_interactions ?? "",
             );
             if (excerpt) {
               hit = { term: `${enzyme} ${role}`, excerpt, matchType: "enzyme" };

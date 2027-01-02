@@ -16,8 +16,11 @@ from medisense.connectors.text_utils import (
     extract_cyp_roles,
     is_reassuring_label_text,
     label_strength_qualifiers,
+    label_strength_words,
     named_class_terms,
+    names_cyp_substrate,
     split_ingredients,
+    third_drug_condition,
 )
 from medisense.schemas import CoMedicationMention, FDADrugSafetyReport
 
@@ -27,11 +30,16 @@ MIN_TERM_LEN = 3
 # effect" conclusion (labels describe the interaction study first, the conclusion after).
 REASSURANCE_LOOKAHEAD_SENTENCES = 2
 
-_SENTENCE_RE = re.compile(r"(?<=[.!?])\s+")
+# The period of a capitalized abbreviation ("St. John's wort") does not end a sentence.
+_SENTENCE_RE = re.compile(r"(?<=[.!?])(?<!\b(?:St|Dr|Mr|Ms|No)\.)\s+")
 
 
 def _word_pattern(term: str) -> re.Pattern[str]:
     return re.compile(rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9])", re.IGNORECASE)
+
+
+def _names_any(text: str, terms: list[str]) -> bool:
+    return any(_word_pattern(t).search(text) for t in terms)
 
 
 def _clip(sentence: str) -> str:
@@ -61,20 +69,45 @@ def _sentence_bounds(text: str, index: int) -> tuple[int, int]:
     return start, end
 
 
+def _label_contraindicates_by_name(
+    interactions: str, enzyme: str, role: str, strengths: frozenset[str], other_terms: list[str]
+) -> bool:
+    """True if Drug Interactions names the other drug in a contraindicated *strengths* group.
+
+    Tizanidine 7.1: "strong cytochrome P450 1A2 (CYP1A2) inhibitors (e.g., fluvoxamine,
+    ciprofloxacin) is contraindicated", while FDA's table lists ciprofloxacin as moderate.
+    """
+    return any(
+        "contraindicated" in sentence.lower()
+        and label_strength_words(sentence) <= strengths
+        and _names_any(sentence, other_terms)
+        and any(p.search(sentence) for p in cyp_role_patterns(enzyme, role))
+        for sentence in _SENTENCE_RE.split(interactions)
+    )
+
+
 def _enzyme_match_sentence(
     text: str,
     enzyme: str,
     role: str,
     section: str,
+    own_terms: list[str],
     other_terms: list[str],
     other_classes: list[str],
+    interactions: str,
 ) -> str:
     """Return the label sentence that warns about ``(enzyme, role)`` for the other drug.
 
     Skipped: passages reporting the absence of a clinically relevant effect, substrate
-    statements scoped to a pharmacologic class the other drug is not in, and (under
-    Contraindications) strength-qualified phrases ("strong CYP3A4 inhibitors") the other
-    drug is not FDA-classified for.
+    statements scoped to a pharmacologic class the other drug is not in, and, under
+    Contraindications:
+
+    - strength-qualified phrases ("strong CYP3A4 inhibitors") the other drug is not
+      FDA-classified for, unless the label's own *interactions* text names it;
+    - phrases that are a condition on a third drug ("with eliglustat ... in subjects
+      taking strong or moderate CYP2D6 inhibitors");
+    - substrate statements that list drugs by name, in that sentence or the next. A listed
+      co-medication is already a direct match, so one reaching this point is not listed.
     """
     for pattern in cyp_role_patterns(enzyme, role):
         for match in pattern.finditer(text):
@@ -89,8 +122,19 @@ def _enzyme_match_sentence(
                     continue
             if section == "contraindications":
                 strengths = label_strength_qualifiers(text[start : match.start()])
-                if strengths and not cyp_strength_satisfied(
-                    other_terms, enzyme, role, strengths
+                if (
+                    strengths
+                    and not cyp_strength_satisfied(other_terms, enzyme, role, strengths)
+                    and not _label_contraindicates_by_name(
+                        interactions, enzyme, role, strengths, other_terms
+                    )
+                ):
+                    continue
+                third_drug = third_drug_condition(text[start : match.start()])
+                if third_drug and not _names_any(third_drug, [*own_terms, *other_terms]):
+                    continue
+                if role == "substrate" and names_cyp_substrate(
+                    " ".join([text[start:end], *following[:1]]), enzyme
                 ):
                     continue
             return _clip(text[start:end])
@@ -161,7 +205,14 @@ def find_co_medication_mentions(
                         if (enzyme, role) in own_cyp:
                             continue  # skip same enzyme role to avoid self-description triggers
                         excerpt = _enzyme_match_sentence(
-                            text, enzyme, role, section, terms[j], class_terms[j]
+                            text,
+                            enzyme,
+                            role,
+                            section,
+                            terms[i],
+                            terms[j],
+                            class_terms[j],
+                            (texts[i] or {}).get("drug_interactions", ""),
                         )
                         if excerpt:
                             hit = (f"{enzyme} {role}", excerpt, "enzyme")

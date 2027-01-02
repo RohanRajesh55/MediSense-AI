@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import {
   cleanLabelText,
+  cypStrengthSatisfied,
   expandClassTerms,
   extractCypRoles,
   findCoMedicationMentions,
+  labelStrengthQualifiers,
   type LabelSections,
 } from "./connectors.ts";
 import type { FDADrugSafetyReport } from "./types.ts";
@@ -352,5 +354,172 @@ assert.deepEqual(
   [["enzyme", "CYP3A4 inhibitor", "nefazodone"]],
   "RxClass-derived CYP role dropped after expandClassTerms left lastIndex set",
 );
+
+// Second review round: wording quoted from the live openFDA labels for ivabradine,
+// itraconazole, ranolazine, tizanidine, ramelteon, mavacamten, lurasidone and lomitapide.
+const IVABRADINE_CONTRA =
+  "4 CONTRAINDICATIONS Ivabradine tablets are contraindicated in patients with: Pacemaker dependence (heart rate maintained exclusively by the pacemaker) [see Drug Interactions (7.3) ] Concomitant use of strong cytochrome P450 3A4 (CYP3A4) inhibitors [see Drug Interactions (7.1) ] Heart rate maintained exclusively by the pacemaker ( 4 ) In combination with strong cytochrome CYP3A4 inhibitors ( 4 )";
+const ITRACONAZOLE_CONTRA =
+  "Drug Interactions: Coadministration of a number of CYP3A4 substrates are contraindicated with itraconazole. Some examples of drugs for which plasma concentrations increase are: methadone, disopyramide, dofetilide, dronedarone, quinidine, isavuconazole, ergot alkaloids (such as dihydroergotamine, ergometrine (ergonovine), ergotamine, methylergometrine (methylergonovine), irinotecan, lurasidone, oral midazolam, pimozide, triazolam, felodipine, nisoldipine, ivabradine, ranolazine, eplerenone, cisapride,naloxegol, lomitapide, lovastatin, simvastatin, avanafil, ticagrelor, finerenone, voclosporin. In addition, coadministration with colchicine, fesoterodine, and solifenacin is contraindicated in subjects with varying degrees of renal or hepatic impairment, and coadministration with eliglustat is contraindicated in subjects that are poor or intermediate metabolizers of CYP2D6 and in subjects taking strong or moderate CYP2D6 inhibitors. (See PRECAUTIONS: Drug Interactions Section for specific examples.)";
+const TIZANIDINE_CONTRA =
+  "4 CONTRAINDICATIONS Tizanidine is contraindicated in patients: • taking strong CYP1A2 inhibitors [see Drug Interactions ( 7.1 )].";
+const TIZANIDINE_DDI =
+  "7.1 Strong CYP1A2 Inhibitors Concomitant use of tizanidine with strong cytochrome P450 1A2 (CYP1A2) inhibitors (e.g., fluvoxamine, ciprofloxacin) is contraindicated. 7.2 Moderate or Weak CYP1A2 Inhibitors Concomitant use of tizanidine with moderate or weak CYP1A2 inhibitors (e.g., zileuton, cimetidine, famotidine) should be avoided.";
+const LURASIDONE_CONTRA =
+  "• Strong CYP3A4 inducers (e.g., rifampin, avasimibe, St. John’s wort, phenytoin, carbamazepine, etc.) [see Drug Interactions ( 7.1 )].";
+/** [match_type, matched_term, excerpt] of *other* in the contraindications of *label*. */
+const contra = (label: string, text: string, other: string, classes: string[] = [], ddi = "") =>
+  findCoMedicationMentions(
+    [report(label), classed(other, classes)],
+    [{ drug_interactions: ddi, contraindications: text }, EMPTY],
+  )[0]
+    .filter((m) => m.section === "contraindications")
+    .map((m) => [m.match_type, m.matched_term, m.excerpt]);
+const contraTerms = (...args: Parameters<typeof contra>) => contra(...args).map((m) => m.slice(0, 2));
+
+// 13. Round 2, item 1: "strong cytochrome CYP3A4 inhibitors" is strength-qualified.
+for (const prefix of [
+  "In combination with strong cytochrome ",
+  "Concomitant use of strong cytochrome P450 3A4 (",
+  "Concomitant use of strong ",
+]) {
+  assert.deepEqual([...labelStrengthQualifiers(prefix)], ["strong"], prefix);
+}
+for (const prefix of ["with strong or moderate ", "Moderate to strong cytochrome P450 "]) {
+  assert.deepEqual([...labelStrengthQualifiers(prefix)].sort(), ["moderate", "strong"], prefix);
+}
+for (const other of ["amiodarone", "diltiazem", "ranolazine", "mirabegron"]) {
+  assert.deepEqual(
+    contra("ivabradine", IVABRADINE_CONTRA, other, ["Cytochrome P450 3A4 Inhibitors"]),
+    [],
+    `ivabradine + ${other}`,
+  );
+}
+assert.deepEqual(contraTerms("ivabradine", IVABRADINE_CONTRA, "clarithromycin"), [
+  ["enzyme", "CYP3A4 inhibitor"],
+]);
+// Another phrase's strength word does not carry over: ranolazine contraindicates all CYP3A
+// inducers, so the moderate inducer efavirenz is still reported.
+assert.deepEqual(
+  contraTerms(
+    "ranolazine",
+    "Strong CYP3A inhibitors (e.g., ketoconazole, clarithromycin, nelfinavir) ( 4 , 7.1 ) CYP3A inducers (e.g., rifampin, phenobarbital, St. John's wort) ( 4 , 7.1 )",
+    "efavirenz",
+  ),
+  [["enzyme", "CYP3A4 inducer"]],
+);
+
+// 14. Round 2, item 2: itraconazole + eliglustat "in subjects taking" CYP2D6 inhibitors.
+for (const other of ["fluoxetine", "paroxetine", "mirabegron"]) {
+  assert.deepEqual(contra("itraconazole", ITRACONAZOLE_CONTRA, other), [], `itraconazole + ${other}`);
+}
+assert.deepEqual(
+  contraTerms("itraconazole", ITRACONAZOLE_CONTRA, "eliglustat"),
+  [["direct", "eliglustat"]],
+  "the third drug itself is the pair the sentence is about",
+);
+assert.deepEqual(
+  contraTerms(
+    "eliglustat",
+    "Coadministration with eliglustat is contraindicated in subjects taking strong or moderate CYP2D6 inhibitors.",
+    "fluoxetine",
+  ),
+  [["enzyme", "CYP2D6 inhibitor"]],
+  "the same condition about the label's own drug (constructed wording) applies to the pair",
+);
+
+// 15. Round 2, item 3: "Some examples ... lovastatin, simvastatin" is not every substrate.
+for (const other of ["warfarin", "tramadol", "apixaban", "atorvastatin"]) {
+  assert.deepEqual(contra("itraconazole", ITRACONAZOLE_CONTRA, other), [], `itraconazole + ${other}`);
+}
+assert.deepEqual(contraTerms("itraconazole", ITRACONAZOLE_CONTRA, "simvastatin"), [
+  ["direct", "simvastatin"],
+]);
+assert.deepEqual(
+  contra(
+    "posaconazole",
+    "CYP3A4 substrates (pimozide, quinidine): can result in QTc interval prolongation and cases of torsades de pointes (TdP) ( 4.3 , 5.2 , 7.2 )",
+    "warfarin",
+  ),
+  [],
+  "the list may sit in the matched sentence",
+);
+assert.deepEqual(
+  contraTerms(
+    "ketoconazole",
+    "Coadministration of a number of CYP3A4 substrates is contraindicated with ketoconazole tablets. Coadministration with ketoconazole can cause elevated plasma concentrations of these drugs and may increase or prolong both therapeutic and adverse effects.",
+    "warfarin",
+  ),
+  [["enzyme", "CYP3A4 substrate"]],
+  "a statement that names no substrate still covers them all",
+);
+
+// 16. Round 2, item 4: entries realigned with FDA's table (content current 05/29/2026).
+for (const [drug, enzyme, role, strength] of [
+  ["phenobarbital", "CYP3A4", "inducer", "moderate"],
+  ["ciprofloxacin", "CYP1A2", "inhibitor", "moderate"],
+  ["fluoxetine", "CYP2C19", "inhibitor", "strong"],
+  ["omeprazole", "CYP2C19", "inhibitor", null], // weak
+  ["esomeprazole", "CYP2C19", "inhibitor", null], // not listed
+  ["saquinavir", "CYP3A4", "inhibitor", null], // only "saquinavir and ritonavir"
+  ["carbamazepine", "CYP2C9", "inducer", null], // weak
+  ["st john's wort", "CYP2C19", "inducer", null], // listed for CYP3A only
+] as Array<[string, string, string, string | null]>) {
+  assert.deepEqual(
+    ["strong", "moderate"].filter((s) => cypStrengthSatisfied([drug], enzyme, role, new Set([s]))),
+    strength ? [strength] : [],
+    `${drug} ${enzyme}`,
+  );
+}
+assert.deepEqual(contra("lurasidone", LURASIDONE_CONTRA, "phenobarbital"), []);
+assert.deepEqual(
+  contraTerms(
+    "mavacamten",
+    "• Moderate to strong CYP2C19 inducers or moderate to strong CYP3A4 inducers [see Warnings and Precautions (5.2) , Drug Interactions (7.1) ]",
+    "phenobarbital",
+  ),
+  [["enzyme", "CYP3A4 inducer"]],
+);
+assert.deepEqual(
+  contraTerms("tizanidine", TIZANIDINE_CONTRA, "ciprofloxacin", [], TIZANIDINE_DDI),
+  [["enzyme", "CYP1A2 inhibitor"]],
+  "the tizanidine label itself names ciprofloxacin as a contraindicated strong inhibitor",
+);
+assert.deepEqual(
+  contra(
+    "ramelteon",
+    "Fluvoxamine (strong CYP1A2 inhibitor): Increases AUC for ramelteon and should not be used in combination. ( 7.1 )",
+    "ciprofloxacin",
+  ),
+  [],
+  "another label's strong CYP1A2 wording does not extend to ciprofloxacin",
+);
+assert.deepEqual(
+  contra(
+    "tizanidine",
+    TIZANIDINE_CONTRA,
+    "ciprofloxacin",
+    [],
+    "Strong CYP1A2 inhibitors: contraindicated ( 7.1 ) Moderate CYP1A2 inhibitors (e.g., ciprofloxacin): reduce dose ( 7.2 )",
+  ),
+  [],
+  "a sentence naming the drug at another strength (constructed wording) does not count",
+);
+
+// 17. Round 2, item 5: "St. John's wort" stays inside its sentence.
+assert.deepEqual(contra("lurasidone", LURASIDONE_CONTRA, "enzalutamide"), [
+  ["enzyme", "CYP3A4 inducer", LURASIDONE_CONTRA],
+]);
+assert.deepEqual(contra("lurasidone", LURASIDONE_CONTRA, "rifampin"), [
+  ["direct", "rifampin", LURASIDONE_CONTRA],
+]);
+
+// 18. Round 2, item 6: FDA lists cyclosporine as weak, so "moderate or strong" excludes it.
+const LOMITAPIDE_CONTRA =
+  "Concomitant administration of JUXTAPID with moderate or strong CYP3A4 inhibitors, as this can increase JUXTAPID exposure [see Warnings and Precautions (5.6) ].";
+assert.deepEqual(contra("lomitapide", LOMITAPIDE_CONTRA, "cyclosporine"), []);
+assert.deepEqual(contraTerms("lomitapide", LOMITAPIDE_CONTRA, "diltiazem"), [
+  ["enzyme", "CYP3A4 inhibitor"],
+]);
 
 console.log("TS Worker co-medication label cross-check passed");
