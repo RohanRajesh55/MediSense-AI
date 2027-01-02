@@ -289,3 +289,12 @@ async def test_mcp_server_tools(mock_service) -> None:
         {"symptoms": ["nausea"], "medications": ["Advil"], "condition": "Osteoarthritis"},
     )
     assert "NCT05551234" in str(brief_res)
+
+
+def test_rate_limiter_covers_citation_audit(mock_service) -> None:
+    service, _, _ = mock_service
+    app = create_app(service=service, enable_rate_limit=True, rate_limit_per_min=1)
+    with TestClient(app) as client:
+        body = {"text": "No identifiers here."}
+        assert client.post("/api/v1/audit-citations", json=body).status_code == 200
+        assert client.post("/api/v1/audit-citations", json=body).status_code == 429

@@ -53,6 +53,7 @@ _RATE_LIMITED_PATHS = {
     "/api/v1/drug-safety",
     "/api/v1/trials",
     "/api/v1/pubmed",
+    "/api/v1/audit-citations",
 }
 
 ShortText = Annotated[str, Field(max_length=120)]

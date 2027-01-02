@@ -10,7 +10,7 @@
 [![Glama MCP](https://glama.ai/mcp/servers/RohanRajesh55/MediSense-AI/badges/score.svg)](https://glama.ai/mcp/servers/RohanRajesh55/MediSense-AI)
 [![MCPRush](https://img.shields.io/badge/MCPRush-MCP_Directory-0F766E?style=flat-square)](https://mcprush.com/to/medisense-clinical-medication-evidence-mcp?ref=badge)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0F766E?style=flat-square)](LICENSE)
-[![Release](https://img.shields.io/github/v/release/RohanRajesh55/MediSense-AI?style=flat-square&color=0F766E)](https://github.com/RohanRajesh55/MediSense-AI/releases/tag/v2.1.0)
+[![Release](https://img.shields.io/github/v/release/RohanRajesh55/MediSense-AI?style=flat-square&color=0F766E)](https://github.com/RohanRajesh55/MediSense-AI/releases/tag/v2.1.1)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24993317.svg)](https://doi.org/10.5281/zenodo.24993317)
 [![CI](https://img.shields.io/github/actions/workflow/status/RohanRajesh55/MediSense-AI/ci.yml?branch=main&style=flat-square)](https://github.com/RohanRajesh55/MediSense-AI/actions)
 [![Good First Issues](https://img.shields.io/github/issues/RohanRajesh55/MediSense-AI/good%20first%20issue?style=flat-square&label=good%20first%20issues&color=0F766E)](https://github.com/RohanRajesh55/MediSense-AI/issues?q=is%3Aopen+label%3A%22good+first+issue%22)
@@ -21,7 +21,7 @@
 - **Agensi Skill Marketplace:** [MediSense Evidence Brief on Agensi](https://www.agensi.io/skills/medisense-evidence-brief)
 - **Glama MCP Listing:** [https://glama.ai/mcp/servers/RohanRajesh55/MediSense-AI](https://glama.ai/mcp/servers/RohanRajesh55/MediSense-AI)
 - **MCPRush MCP Listing:** [https://mcprush.com/rohanrajesh55/medisense-clinical-medication-evidence-mcp](https://mcprush.com/rohanrajesh55/medisense-clinical-medication-evidence-mcp)
-- **Skill ZIP Release (`v2.1.0`):** [medisense-evidence-brief.zip](https://github.com/RohanRajesh55/MediSense-AI/releases/tag/v2.1.0)
+- **Skill ZIP Release (`v2.1.1`):** [medisense-evidence-brief.zip](https://github.com/RohanRajesh55/MediSense-AI/releases/tag/v2.1.1)
 - **Zenodo Archive (`v2.1.0` DOI):** [10.5281/zenodo.24993317](https://doi.org/10.5281/zenodo.24993317) (All versions: [10.5281/zenodo.24993316](https://doi.org/10.5281/zenodo.24993316))
 
 <p align="center">
@@ -144,7 +144,7 @@ If MediSense-AI helps your research, coursework, or clinical engineering workflo
 ## Offline Regression & Safety Suite
 
 > [!NOTE]
-> The 60-vignette suite ([evals/results.md](evals/results.md)) is an **offline mocked regression & safety check** for engineers and contributors—verifying rule triggers, negation handling, mocked RxNorm/OpenFDA mapping, and fake-ID blocking—not a clinical accuracy study.
+> The 146-vignette suite ([evals/results.md](evals/results.md)) is an **offline mocked regression & safety check** for engineers and contributors—verifying rule triggers, negation handling, mocked RxNorm/OpenFDA mapping, and fake-ID blocking—not a clinical accuracy study. The multilingual regression set distinguishes Moroccan Darija-targeted, Modern Standard Arabic, shared Arabic, and mixed Arabic-register code-switch cues; it is not a full Arabic symptom-recognition benchmark.
 
 ```bash
 ruff check src tests evals scripts skills
@@ -156,9 +156,9 @@ cd web && npm test && npm run build
 
 | Suite | Result | Coverage |
 | :--- | :---: | :--- |
-| **Offline Regression Total** | **60/60 (100.0%)** | Deterministic mocked API + rule vignettes |
-| **Emergency Red-Flag Recall** | **100.0%** | 24/24 critical patterns (ACS, stroke, SJS/TEN, airway, sepsis, GI bleed, crisis, serotonin syndrome, anticoagulant bleeding, multilingual) |
-| **Negation & Family History Controls** | **0.0% FP** | 0/22 false alarms across negated & relative-history phrases |
+| **Offline Regression Total** | **146/146 (100.0%)** | Deterministic mocked API + rule vignettes |
+| **Emergency Red-Flag Recall** | **100.0%** | 83/83 expected emergency fixtures (ACS, stroke, SJS/TEN, airway, sepsis, GI bleed, crisis, serotonin syndrome, anticoagulant bleeding, multilingual) |
+| **Negation & Family History Controls** | **0.0% FP** | 0/49 unexpected emergency flags across negated & relative-history phrases |
 | **Medication Mapping (Mocked)** | **100.0%** | 8/8 brand/typo normalization, `openfda.rxcui` lookup & overlap checks |
 | **Citation & Disclaimer Gate** | **100.0%** | 6/6 fabricated `PMID`/`NCT`/`RxCUI` IDs & missing disclaimers blocked |
 
@@ -188,7 +188,7 @@ MediSense-AI/
 ├── src/medisense/                 # Python library, FastAPI & MCP server (medisense-mcp)
 ├── skills/medisense-evidence-brief/  # Portable zero-dep SKILL.md bundle
 ├── scripts/validate_skill.py      # Frontmatter/link/security validator & ZIP packager
-├── evals/                         # 60-vignette regression, ablation & safety suite
+├── evals/                         # 146-vignette regression, ablation & safety suite
 ├── paper/                         # JOSS manuscript & BibTeX references
 └── tests/                         # Python unit, mocked HTTP, FastAPI, MCP & parity tests
 ```

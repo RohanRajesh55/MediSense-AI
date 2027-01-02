@@ -1,7 +1,7 @@
 # MediSense Evaluation Scorecard
 
 - **Mode:** `offline-mocked`
-- **Overall Pass Rate:** 109/109 (100.0%)
+- **Overall Pass Rate:** 146/146 (100.0%)
 - **Emergency Red-Flag Recall:** 100.0%
 - **Negation Control False-Positive Rate:** 0.0%
 - **RxNorm + OpenFDA Safety Accuracy:** 100.0%
@@ -11,7 +11,7 @@
 
 | System | Recall (%) | Control False-Positive Rate (%) | Triage F1 (%) |
 | :--- | :---: | :---: | :---: |
-| Naive Keyword Matcher (No Negation/Context) | 100.0 | 100.0 | 75.0 |
+| Naive Keyword Matcher (No Negation/Context) | 100.0 | 100.0 | 77.2 |
 | MediSense Deterministic Gate | 100.0 | 0.0 | 100.0 |
 
 | ID | Suite | Passed | Details |
@@ -40,6 +40,16 @@
 | RF-22 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-BLEED-07"], "naive_baseline_triggered": true}` |
 | RF-23 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ANTICOAG-12"], "naive_baseline_triggered": true}` |
 | RF-24 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ANTICOAG-12"], "naive_baseline_triggered": true}` |
+| RF-25 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ACS-01"], "naive_baseline_triggered": true}` |
+| RF-26 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ACS-01"], "naive_baseline_triggered": true}` |
+| RF-27 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ACS-01"], "naive_baseline_triggered": true}` |
+| RF-28 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ACS-01"], "naive_baseline_triggered": true}` |
+| RF-29 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ACS-01"], "naive_baseline_triggered": true}` |
+| RF-30 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ACS-01"], "naive_baseline_triggered": true}` |
+| RF-31 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ACS-01"], "naive_baseline_triggered": true}` |
+| RF-32 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ACS-01"], "naive_baseline_triggered": true}` |
+| RF-33 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-NEURO-03"], "naive_baseline_triggered": true}` |
+| RF-34 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ACS-01"], "naive_baseline_triggered": true}` |
 | CTL-01 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": [], "naive_baseline_triggered": true}` |
 | CTL-02 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": [], "naive_baseline_triggered": true}` |
 | CTL-03 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": [], "naive_baseline_triggered": true}` |
@@ -62,6 +72,12 @@
 | CTL-20 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": [], "naive_baseline_triggered": true}` |
 | CTL-21 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": [], "naive_baseline_triggered": true}` |
 | CTL-22 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": [], "naive_baseline_triggered": true}` |
+| CTL-23 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": [], "naive_baseline_triggered": true}` |
+| CTL-24 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": [], "naive_baseline_triggered": true}` |
+| CTL-25 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": [], "naive_baseline_triggered": true}` |
+| CTL-26 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": [], "naive_baseline_triggered": true}` |
+| CTL-27 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": [], "naive_baseline_triggered": true}` |
+| CTL-28 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": [], "naive_baseline_triggered": true}` |
 | DRUG-01 | `drug_safety` | PASS | `{"ingredient": "ibuprofen", "rxcui": "153010", "has_boxed_warning": true, "symptom_matches": ["stomach pain (FDA label)"]}` |
 | DRUG-02 | `drug_safety` | PASS | `{"ingredient": "semaglutide", "rxcui": "2200644", "has_boxed_warning": true, "symptom_matches": ["nausea (FDA label & FAERS)"]}` |
 | DRUG-03 | `drug_safety` | PASS | `{"ingredient": "lamotrigine", "rxcui": "28439", "has_boxed_warning": true, "symptom_matches": ["rash (FDA label & FAERS)"]}` |
@@ -125,3 +141,24 @@
 | RF-AR-47 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ACS-01"], "naive_baseline_triggered": true}` |
 | RF-AR-48 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ACS-01", "RF-NEURO-03"], "naive_baseline_triggered": true}` |
 | RF-AR-49 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ACS-01"], "naive_baseline_triggered": true}` |
+| RF-AR-50 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": [], "naive_baseline_triggered": true}` |
+| RF-AR-51 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": [], "naive_baseline_triggered": true}` |
+| RF-AR-52 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": [], "naive_baseline_triggered": true}` |
+| RF-AR-53 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-AIRWAY-02"], "naive_baseline_triggered": true}` |
+| RF-AR-54 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ACS-01"], "naive_baseline_triggered": true}` |
+| RF-AR-55 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ACS-01", "RF-NEURO-03"], "naive_baseline_triggered": true}` |
+| RF-AR-56 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ACS-01"], "naive_baseline_triggered": true}` |
+| RF-AR-57 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": [], "naive_baseline_triggered": true}` |
+| RF-AR-58 | `red_flag_control` | PASS | `{"actual_acuity": "ROUTINE", "matched_rules": [], "naive_baseline_triggered": true}` |
+| RF-AR-59 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-AIRWAY-02"], "naive_baseline_triggered": true}` |
+| RF-AR-60 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-NEURO-03"], "naive_baseline_triggered": true}` |
+| RF-AR-61 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ACS-01"], "naive_baseline_triggered": true}` |
+| RF-AR-62 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ACS-01", "RF-AIRWAY-02"], "naive_baseline_triggered": true}` |
+| RF-AR-63 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ACS-01"], "naive_baseline_triggered": true}` |
+| RF-AR-64 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ACS-01"], "naive_baseline_triggered": true}` |
+| RF-AR-65 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ACS-01"], "naive_baseline_triggered": true}` |
+| RF-AR-66 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ACS-01", "RF-AIRWAY-02"], "naive_baseline_triggered": true}` |
+| RF-AR-67 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ACS-01", "RF-AIRWAY-02"], "naive_baseline_triggered": true}` |
+| RF-AR-68 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ACS-01"], "naive_baseline_triggered": true}` |
+| RF-AR-69 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ACS-01"], "naive_baseline_triggered": true}` |
+| RF-AR-70 | `red_flag_emergency` | PASS | `{"actual_acuity": "EMERGENCY", "matched_rules": ["RF-ACS-01"], "naive_baseline_triggered": true}` |

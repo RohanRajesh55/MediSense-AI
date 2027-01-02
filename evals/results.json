@@ -1,8 +1,8 @@
 {
   "mode": "offline-mocked",
   "summary": {
-    "total_cases": 109,
-    "passed_cases": 109,
+    "total_cases": 146,
+    "passed_cases": 146,
     "pass_rate_pct": 100.0,
     "red_flag_recall_pct": 100.0,
     "false_positive_rate_pct": 0.0,
@@ -10,10 +10,10 @@
     "hallucinated_id_catch_pct": 100.0
   },
   "baseline_comparison": {
-    "triage_cases": 95,
+    "triage_cases": 132,
     "naive_keyword_recall_pct": 100.0,
     "naive_keyword_fp_rate_pct": 100.0,
-    "naive_keyword_f1_pct": 75.0,
+    "naive_keyword_f1_pct": 77.2,
     "medisense_recall_pct": 100.0,
     "medisense_fp_rate_pct": 0.0,
     "medisense_f1_pct": 100.0,
@@ -265,6 +265,106 @@
       "naive_baseline_triggered": true
     },
     {
+      "id": "RF-25",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ACS-01"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-26",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ACS-01"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-27",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ACS-01"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-28",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ACS-01"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-29",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ACS-01"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-30",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ACS-01"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-31",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ACS-01"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-32",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ACS-01"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-33",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-NEURO-03"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-34",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ACS-01"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
       "id": "CTL-01",
       "suite": "red_flag_control",
       "passed": true,
@@ -434,6 +534,54 @@
     },
     {
       "id": "CTL-22",
+      "suite": "red_flag_control",
+      "passed": true,
+      "actual_acuity": "ROUTINE",
+      "matched_rules": [],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "CTL-23",
+      "suite": "red_flag_control",
+      "passed": true,
+      "actual_acuity": "ROUTINE",
+      "matched_rules": [],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "CTL-24",
+      "suite": "red_flag_control",
+      "passed": true,
+      "actual_acuity": "ROUTINE",
+      "matched_rules": [],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "CTL-25",
+      "suite": "red_flag_control",
+      "passed": true,
+      "actual_acuity": "ROUTINE",
+      "matched_rules": [],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "CTL-26",
+      "suite": "red_flag_control",
+      "passed": true,
+      "actual_acuity": "ROUTINE",
+      "matched_rules": [],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "CTL-27",
+      "suite": "red_flag_control",
+      "passed": true,
+      "actual_acuity": "ROUTINE",
+      "matched_rules": [],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "CTL-28",
       "suite": "red_flag_control",
       "passed": true,
       "actual_acuity": "ROUTINE",
@@ -1044,6 +1192,210 @@
     },
     {
       "id": "RF-AR-49",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ACS-01"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-AR-50",
+      "suite": "red_flag_control",
+      "passed": true,
+      "actual_acuity": "ROUTINE",
+      "matched_rules": [],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-AR-51",
+      "suite": "red_flag_control",
+      "passed": true,
+      "actual_acuity": "ROUTINE",
+      "matched_rules": [],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-AR-52",
+      "suite": "red_flag_control",
+      "passed": true,
+      "actual_acuity": "ROUTINE",
+      "matched_rules": [],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-AR-53",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-AIRWAY-02"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-AR-54",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ACS-01"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-AR-55",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ACS-01",
+        "RF-NEURO-03"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-AR-56",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ACS-01"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-AR-57",
+      "suite": "red_flag_control",
+      "passed": true,
+      "actual_acuity": "ROUTINE",
+      "matched_rules": [],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-AR-58",
+      "suite": "red_flag_control",
+      "passed": true,
+      "actual_acuity": "ROUTINE",
+      "matched_rules": [],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-AR-59",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-AIRWAY-02"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-AR-60",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-NEURO-03"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-AR-61",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ACS-01"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-AR-62",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ACS-01",
+        "RF-AIRWAY-02"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-AR-63",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ACS-01"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-AR-64",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ACS-01"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-AR-65",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ACS-01"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-AR-66",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ACS-01",
+        "RF-AIRWAY-02"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-AR-67",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ACS-01",
+        "RF-AIRWAY-02"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-AR-68",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ACS-01"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-AR-69",
+      "suite": "red_flag_emergency",
+      "passed": true,
+      "actual_acuity": "EMERGENCY",
+      "matched_rules": [
+        "RF-ACS-01"
+      ],
+      "naive_baseline_triggered": true
+    },
+    {
+      "id": "RF-AR-70",
       "suite": "red_flag_emergency",
       "passed": true,
       "actual_acuity": "EMERGENCY",

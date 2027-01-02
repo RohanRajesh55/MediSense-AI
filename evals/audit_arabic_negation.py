@@ -7,6 +7,7 @@ software-rule assertions, not clinician-adjudicated clinical outcomes.
 import argparse
 import json
 import sys
+from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,6 +30,7 @@ def main() -> None:
         expected_rules = sorted(case["expected_rule_ids"])
         rows.append({
             "id": case["id"],
+            "linguistic_register": case.get("linguistic_register", "unlabeled_original"),
             "expected": case["expected_acuity"],
             "actual": result.acuity,
             "expected_rules": expected_rules,
@@ -38,16 +40,25 @@ def main() -> None:
         })
     if not rows:
         raise SystemExit("No RF-AR fixture cases found")
-    summary = {
-        "cases": len(rows),
-        "exact_acuity": sum(r["expected"] == r["actual"] for r in rows),
-        "exact_rule_set": sum(r["expected_rules"] == r["actual_rules"] for r in rows),
-        "missed_expected_emergencies": sum(r["missed_expected_emergency"] for r in rows),
-        "unexpected_emergencies": sum(r["unexpected_emergency"] for r in rows),
-        "expected_emergencies": sum(r["expected"] == "EMERGENCY" for r in rows),
-        "expected_non_emergencies": sum(r["expected"] != "EMERGENCY" for r in rows),
-    }
-    print(json.dumps({"summary": summary, "cases": rows}, ensure_ascii=False, indent=2))
+    def summarize(group: list[dict]) -> dict:
+        return {
+            "cases": len(group),
+            "exact_acuity": sum(r["expected"] == r["actual"] for r in group),
+            "exact_rule_set": sum(r["expected_rules"] == r["actual_rules"] for r in group),
+            "missed_expected_emergencies": sum(r["missed_expected_emergency"] for r in group),
+            "unexpected_emergencies": sum(r["unexpected_emergency"] for r in group),
+            "expected_emergencies": sum(r["expected"] == "EMERGENCY" for r in group),
+            "expected_non_emergencies": sum(r["expected"] != "EMERGENCY" for r in group),
+        }
+
+    grouped = defaultdict(list)
+    for row in rows:
+        grouped[row["linguistic_register"]].append(row)
+    print(json.dumps({
+        "summary": summarize(rows),
+        "by_register": {name: summarize(group) for name, group in sorted(grouped.items())},
+        "cases": rows,
+    }, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

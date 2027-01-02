@@ -179,13 +179,8 @@ class CitationAuditor:
                 mismatch_count=mismatches,
                 not_found_count=not_found,
                 has_disclaimer=disclaimer_ok,
-                passed=(
-                    not_found == 0
-                    and retracted == 0
-                    and mismatches == 0
-                    and verified > 0
-                    and disclaimer_ok
-                ),
+                # Every citation must verify: a failed lookup (ERROR) is unchecked, not passed.
+                passed=verified == len(ordered) and disclaimer_ok,
                 entries=ordered,
             ),
             traces,
