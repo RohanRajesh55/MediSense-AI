@@ -144,7 +144,7 @@ If MediSense-AI helps your research, coursework, or clinical engineering workflo
 ## Offline Regression & Safety Suite
 
 > [!NOTE]
-> The 76-vignette suite ([evals/results.md](evals/results.md)) is an **offline mocked regression & safety check** for engineers and contributors—verifying rule triggers, negation handling, mocked RxNorm/OpenFDA mapping, and fake-ID blocking—not a clinical accuracy study.
+> The 146-vignette suite ([evals/results.md](evals/results.md)) is an **offline mocked regression & safety check** for engineers and contributors—verifying rule triggers, negation handling, mocked RxNorm/OpenFDA mapping, and fake-ID blocking—not a clinical accuracy study. The multilingual regression set distinguishes Moroccan Darija-targeted, Modern Standard Arabic, shared Arabic, and mixed Arabic-register code-switch cues; it is not a full Arabic symptom-recognition benchmark.
 
 ```bash
 ruff check src tests evals scripts skills
@@ -156,9 +156,9 @@ cd web && npm test && npm run build
 
 | Suite | Result | Coverage |
 | :--- | :---: | :--- |
-| **Offline Regression Total** | **76/76 (100.0%)** | Deterministic mocked API + rule vignettes |
-| **Emergency Red-Flag Recall** | **100.0%** | 34/34 critical patterns (ACS, stroke, SJS/TEN, airway, sepsis, GI bleed, crisis, serotonin syndrome, anticoagulant bleeding, multilingual) |
-| **Negation & Family History Controls** | **0.0% FP** | 0/28 false alarms across negated & relative-history phrases |
+| **Offline Regression Total** | **146/146 (100.0%)** | Deterministic mocked API + rule vignettes |
+| **Emergency Red-Flag Recall** | **100.0%** | 83/83 expected emergency fixtures (ACS, stroke, SJS/TEN, airway, sepsis, GI bleed, crisis, serotonin syndrome, anticoagulant bleeding, multilingual) |
+| **Negation & Family History Controls** | **0.0% FP** | 0/49 unexpected emergency flags across negated & relative-history phrases |
 | **Medication Mapping (Mocked)** | **100.0%** | 8/8 brand/typo normalization, `openfda.rxcui` lookup & overlap checks |
 | **Citation & Disclaimer Gate** | **100.0%** | 6/6 fabricated `PMID`/`NCT`/`RxCUI` IDs & missing disclaimers blocked |
 
@@ -188,7 +188,7 @@ MediSense-AI/
 ├── src/medisense/                 # Python library, FastAPI & MCP server (medisense-mcp)
 ├── skills/medisense-evidence-brief/  # Portable zero-dep SKILL.md bundle
 ├── scripts/validate_skill.py      # Frontmatter/link/security validator & ZIP packager
-├── evals/                         # 76-vignette regression, ablation & safety suite
+├── evals/                         # 146-vignette regression, ablation & safety suite
 ├── paper/                         # JOSS manuscript & BibTeX references
 └── tests/                         # Python unit, mocked HTTP, FastAPI, MCP & parity tests
 ```

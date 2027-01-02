@@ -17,16 +17,40 @@ _NEGATION_CUE = re.compile(
 )
 _ASSERTION_BREAK = re.compile(
     r"\b(?:has|have|had|with|reports|reporting|experiencing|developed|presents\s+with|"
-    r"tiene|tengo|presenta|con|avec|pr[ée]sente)\b",
+    r"tiene|tengo|presenta|con|avec|pr[ée]sente|3andi|3indi|ladayya|عندي|لدي|أعاني)\b",
     re.IGNORECASE,
 )
 
 _SENTENCE_SPLIT = re.compile(r"[.;!?\n]")
 
 _CLAUSE_SPLIT = re.compile(
-    r"[.;,\n]|\bbut\b|\bhowever\b|\bexcept\b|\bthough\b|\balthough\b|\bwhile\b|"
-    r"\bpero\b|\bsin\s+embargo\b|\bmais\b|\bcependant\b|\blekin\b|\bmagar\b",
+    r"[.;,،؛\n]|\bbut\b|\bhowever\b|\bexcept\b|\bthough\b|\balthough\b|\bwhile\b|"
+    r"\bpero\b|\bsin\s+embargo\b|\bmais\b|\bcependant\b|\blekin\b|\bmagar\b|"
+    r"\b(?:walakin|ولكن|لكن)\b",
     re.IGNORECASE,
+)
+
+# Code-switched first-person denial: separate Moroccan Darija-targeted
+# circumfix forms, Modern Standard Arabic (MSA), and shared Arabic forms.
+# These are bounded lexical patterns, not a dialect classifier. Require the
+# whole single-term clause; do not propagate denial to coordination or uncertainty.
+_DARIJA_EXACT_DENIAL = re.compile(
+    r"^\s*(?:ma\s*(?:3[ai]ndi(?:ch|sh)|andich)|ما\s*عنديش)\s+$",
+    re.IGNORECASE,
+)
+_MSA_EXACT_DENIAL = re.compile(
+    r"^\s*(?:laysa\s+ladayya|ليس\s+(?:لدي|عندي)|لا\s+أعاني\s+من)\s+$",
+    re.IGNORECASE,
+)
+# Retain the original spaced suffixless script form and Latin variant for
+# shared Arabic usage; they are not uniquely Moroccan Darija.
+_SHARED_ARABIC_EXACT_DENIAL = re.compile(
+    r"^\s*(?:ma\s*3[ai]ndi|ما\s+عندي)\s+$", re.IGNORECASE
+)
+_ARABIC_EXACT_DENIALS = (
+    _DARIJA_EXACT_DENIAL,
+    _MSA_EXACT_DENIAL,
+    _SHARED_ARABIC_EXACT_DENIAL,
 )
 
 # Post-posed negation (Hindi-English / Hinglish): "chest pain nahi hai", "chest pain bilkul nahin".
@@ -576,6 +600,11 @@ def _term_present_unnegated(text: str, term: str) -> bool:
             if _POST_NEGATION.match(clause[match.end() :]):
                 continue
             prefix = clause[: match.start()]
+            if (
+                any(cue.fullmatch(prefix) for cue in _ARABIC_EXACT_DENIALS)
+                and not clause[match.end() :].strip()
+            ):
+                continue
             neg_matches = list(_NEGATION_CUE.finditer(prefix))
             if not neg_matches:
                 return True

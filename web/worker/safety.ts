@@ -46,9 +46,27 @@ const NEGATION_CUE = wordRegex(
 );
 
 const ASSERTION_BREAK = wordRegex(
-  String.raw`has|have|had|with|reports|reporting|experiencing|developed|presents\s+with|tiene|tengo|presenta|con|avec|pr[ée]sente`,
+  String.raw`has|have|had|with|reports|reporting|experiencing|developed|presents\s+with|tiene|tengo|presenta|con|avec|pr[ée]sente|3andi|3indi|ladayya|عندي|لدي|أعاني`,
   "i",
 );
+
+// Separate Darija-targeted circumfix, standard Arabic, and shared Arabic
+// lexical forms. Only exact single-term clauses qualify; not dialect detection.
+const DARIJA_EXACT_DENIAL = new RegExp(
+  String.raw`^\s*(?:ma\s*(?:3[ai]ndi(?:ch|sh)|andich)|ما\s*عنديش)\s+$`,
+  "iu",
+);
+const MSA_EXACT_DENIAL = new RegExp(
+  String.raw`^\s*(?:laysa\s+ladayya|ليس\s+(?:لدي|عندي)|لا\s+أعاني\s+من)\s+$`,
+  "iu",
+);
+const SHARED_ARABIC_EXACT_DENIAL = new RegExp(
+  String.raw`^\s*(?:ma\s*3[ai]ndi|ما\s+عندي)\s+$`,
+  "iu",
+);
+const ARABIC_EXACT_DENIALS = [
+  DARIJA_EXACT_DENIAL, MSA_EXACT_DENIAL, SHARED_ARABIC_EXACT_DENIAL,
+];
 
 // Post-posed negation (Hindi-English / Hinglish): "chest pain nahi hai", "chest pain bilkul nahin".
 // Fillers may not cross "hai"/"aur", so "chest pain hai neend nahi" keeps the chest pain.
@@ -113,7 +131,7 @@ const NOT_MODIFIERS = new Set(
 const SENTENCE_SPLIT = /[.;!?\n]/;
 
 const CLAUSE_SPLIT = new RegExp(
-  String.raw`[.;,\n]|${WB_START}(?:but|however|except|though|although|while|pero|sin\s+embargo|mais|cependant|lekin|magar)${WB_END}`,
+  String.raw`[.;,،؛\n]|${WB_START}(?:but|however|except|though|although|while|pero|sin\s+embargo|mais|cependant|lekin|magar|walakin|ولكن|لكن)${WB_END}`,
   "iu",
 );
 
@@ -542,6 +560,9 @@ function termPresentUnnegated(text: string, term: string): boolean {
     while ((match = pattern.exec(clause)) !== null) {
       if (POST_NEGATION.test(clause.slice(match.index + match[0].length))) continue;
       const prefix = clause.slice(0, match.index);
+      if (ARABIC_EXACT_DENIALS.some(cue => cue.test(prefix)) && !clause.slice(match.index + match[0].length).trim()) {
+        continue;
+      }
       const cues = [...prefix.matchAll(NEGATION_CUE)];
       if (cues.length === 0) return true;
       const lastCue = cues[cues.length - 1];

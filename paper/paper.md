@@ -57,16 +57,18 @@ MediSense-AI searches recruiting (or active/completed fallback) ClinicalTrials.g
 
 # Evaluation and Reproducibility
 
-An offline deterministic benchmark (`evals/run_evals.py`) executes 76 clinical vignettes across four suites (`red_flag_emergency`, `red_flag_control`, `drug_safety`, `citation_grounding`) using mocked HTTP transports, achieving **76/76 (100.0%)** overall accuracy:
+An offline deterministic benchmark (`evals/run_evals.py`) executes 146 synthetic software regression vignettes across four suites (`red_flag_emergency`, `red_flag_control`, `drug_safety`, `citation_grounding`) using mocked HTTP transports, achieving **146/146 (100.0%)** fixture pass rate:
 
 | Evaluation Metric | MediSense-AI | Naive Keyword Baseline |
 | :--- | :---: | :---: |
-| Overall Benchmark Pass Rate (76 vignettes) | **100.0%** (76/76) | -- |
-| Emergency Red-Flag Recall (34 cases) | **100.0%** | 100.0% |
-| Negation & Context Control False-Positive Rate (28 cases) | **0.0%** | 100.0% |
-| Triage F1 Score (62 triage vignettes) | **100.0%** | 70.8% |
+| Overall Benchmark Pass Rate (146 vignettes) | **100.0%** (146/146) | -- |
+| Emergency Red-Flag Recall (83 cases) | **100.0%** | 100.0% |
+| Negation & Context Control False-Positive Rate (49 cases) | **0.0%** | 100.0% |
+| Triage F1 Score (132 triage vignettes) | **100.0%** | 77.2% |
 | RxNorm + OpenFDA Label/Synonym Accuracy (8 cases) | **100.0%** | -- |
 | Hallucinated Citation & Disclaimer Catch Rate (6 cases) | **100.0%** | -- |
+
+The Arabic–English code-switch regression cases distinguish Moroccan Darija-targeted forms from Modern Standard Arabic, shared Arabic forms and mixed-register cues. All expected labels are deterministic software-rule assertions on synthetic text; these pass rates do not establish clinical sensitivity, specificity, or general Arabic symptom recognition.
 
 Unit, integration, security (zero `innerHTML`, zero D1 PHI persistence, trusted proxy rate limiting), and cross-runtime parity tests run continuously via GitHub Actions across Python (`pytest`, `ruff`, standalone ZIP skill smoke tests) and Node/TypeScript (`npm test`, Vite production build). Released source archives are preserved on Zenodo (`10.5281/zenodo.24993317`; all-versions concept DOI `10.5281/zenodo.24993316`).
 
