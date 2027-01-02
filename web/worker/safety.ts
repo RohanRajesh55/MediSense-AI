@@ -46,8 +46,14 @@ const NEGATION_CUE = wordRegex(
 );
 
 const ASSERTION_BREAK = wordRegex(
-  String.raw`has|have|had|with|reports|reporting|experiencing|developed|presents\s+with|tiene|tengo|presenta|con|avec|pr[ée]sente`,
+  String.raw`has|have|had|with|reports|reporting|experiencing|developed|presents\s+with|tiene|tengo|presenta|con|avec|pr[ée]sente|3andi|3indi|عندي|لدي`,
   "i",
+);
+
+// Arabic first-person denial: match only a complete, single-term clause.
+const ARABIC_EXACT_DENIAL = new RegExp(
+  String.raw`^\s*(?:ma\s*(?:3andi(?:ch|sh)?|andich)|laysa\s+ladayya|ما\s+عندي(?:ش)?|ليس\s+لدي)\s+$`,
+  "iu",
 );
 
 // Post-posed negation (Hindi-English / Hinglish): "chest pain nahi hai", "chest pain bilkul nahin".
@@ -59,7 +65,7 @@ const POST_NEGATION = new RegExp(
 const SENTENCE_SPLIT = /[.;!?\n]/;
 
 const CLAUSE_SPLIT = new RegExp(
-  String.raw`[.;,\n]|${WB_START}(?:but|however|except|though|although|while|pero|sin\s+embargo|mais|cependant|lekin|magar)${WB_END}`,
+  String.raw`[.;,،؛\n]|${WB_START}(?:but|however|except|though|although|while|pero|sin\s+embargo|mais|cependant|lekin|magar|walakin|ولكن|لكن)${WB_END}`,
   "iu",
 );
 
@@ -462,6 +468,9 @@ function termPresentUnnegated(text: string, term: string): boolean {
     while ((match = pattern.exec(clause)) !== null) {
       if (POST_NEGATION.test(clause.slice(match.index + match[0].length))) continue;
       const prefix = clause.slice(0, match.index);
+      if (ARABIC_EXACT_DENIAL.test(prefix) && !clause.slice(match.index + match[0].length).trim()) {
+        continue;
+      }
       const cues = [...prefix.matchAll(NEGATION_CUE)];
       if (cues.length === 0) return true;
       const lastCue = cues[cues.length - 1];

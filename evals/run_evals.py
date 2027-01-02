@@ -205,6 +205,11 @@ async def evaluate(vignettes_path: Path, *, offline: bool = True) -> dict[str, A
                 passed = (
                     res.acuity == case["expected_acuity"]
                     and res.is_emergency == case["expected_emergency"]
+                    and (
+                        "expected_rule_ids" not in case
+                        or sorted(m.rule_id for m in res.matches)
+                        == sorted(case["expected_rule_ids"])
+                    )
                 )
                 detail = {
                     "actual_acuity": res.acuity,

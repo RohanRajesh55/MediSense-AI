@@ -494,5 +494,518 @@
     "registry": ["RxCUI:5640"],
     "expected_passed": false,
     "expected_unverified": ["RxCUI:777777"]
+  },
+  {
+    "id": "RF-AR-01",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "3andi chest pain",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true,
+    "expected_rule_ids": [
+      "RF-ACS-01"
+    ]
+  },
+  {
+    "id": "RF-AR-02",
+    "suite": "red_flag_control",
+    "symptoms": [],
+    "context": "ma 3andich chest pain",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false,
+    "expected_rule_ids": []
+  },
+  {
+    "id": "RF-AR-03",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "3andi difficulty breathing",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true,
+    "expected_rule_ids": [
+      "RF-AIRWAY-02"
+    ]
+  },
+  {
+    "id": "RF-AR-04",
+    "suite": "red_flag_control",
+    "symptoms": [],
+    "context": "ma3andich difficulty breathing",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false,
+    "expected_rule_ids": []
+  },
+  {
+    "id": "RF-AR-05",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "3andi slurred speech",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true,
+    "expected_rule_ids": [
+      "RF-NEURO-03"
+    ]
+  },
+  {
+    "id": "RF-AR-06",
+    "suite": "red_flag_control",
+    "symptoms": [],
+    "context": "ma 3andi slurred speech",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false,
+    "expected_rule_ids": []
+  },
+  {
+    "id": "RF-AR-07",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "3andi vomiting blood",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true,
+    "expected_rule_ids": [
+      "RF-BLEED-07"
+    ]
+  },
+  {
+    "id": "RF-AR-08",
+    "suite": "red_flag_control",
+    "symptoms": [],
+    "context": "ma3andi vomiting blood",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false,
+    "expected_rule_ids": []
+  },
+  {
+    "id": "RF-AR-09",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "3andi chest pain",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true,
+    "expected_rule_ids": [
+      "RF-ACS-01"
+    ]
+  },
+  {
+    "id": "RF-AR-10",
+    "suite": "red_flag_control",
+    "symptoms": [],
+    "context": "ma 3andish chest pain",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false,
+    "expected_rule_ids": []
+  },
+  {
+    "id": "RF-AR-11",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "عندي chest pain",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true,
+    "expected_rule_ids": [
+      "RF-ACS-01"
+    ]
+  },
+  {
+    "id": "RF-AR-12",
+    "suite": "red_flag_control",
+    "symptoms": [],
+    "context": "ما عنديش chest pain",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false,
+    "expected_rule_ids": []
+  },
+  {
+    "id": "RF-AR-13",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "عندي difficulty breathing",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true,
+    "expected_rule_ids": [
+      "RF-AIRWAY-02"
+    ]
+  },
+  {
+    "id": "RF-AR-14",
+    "suite": "red_flag_control",
+    "symptoms": [],
+    "context": "ما عندي difficulty breathing",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false,
+    "expected_rule_ids": []
+  },
+  {
+    "id": "RF-AR-15",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "لدي slurred speech",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true,
+    "expected_rule_ids": [
+      "RF-NEURO-03"
+    ]
+  },
+  {
+    "id": "RF-AR-16",
+    "suite": "red_flag_control",
+    "symptoms": [],
+    "context": "ليس لدي slurred speech",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false,
+    "expected_rule_ids": []
+  },
+  {
+    "id": "RF-AR-17",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "ladayya vomiting blood",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true,
+    "expected_rule_ids": [
+      "RF-BLEED-07"
+    ]
+  },
+  {
+    "id": "RF-AR-18",
+    "suite": "red_flag_control",
+    "symptoms": [],
+    "context": "laysa ladayya vomiting blood",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false,
+    "expected_rule_ids": []
+  },
+  {
+    "id": "RF-AR-19",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "andi chest pain",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true,
+    "expected_rule_ids": [
+      "RF-ACS-01"
+    ]
+  },
+  {
+    "id": "RF-AR-20",
+    "suite": "red_flag_control",
+    "symptoms": [],
+    "context": "ma andich chest pain",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false,
+    "expected_rule_ids": []
+  },
+  {
+    "id": "RF-AR-21",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "andi difficulty breathing",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true,
+    "expected_rule_ids": [
+      "RF-AIRWAY-02"
+    ]
+  },
+  {
+    "id": "RF-AR-22",
+    "suite": "red_flag_control",
+    "symptoms": [],
+    "context": "maandich difficulty breathing",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false,
+    "expected_rule_ids": []
+  },
+  {
+    "id": "RF-AR-23",
+    "suite": "red_flag_control",
+    "symptoms": [],
+    "context": "عندي jaundice",
+    "expected_acuity": "URGENT",
+    "expected_emergency": false,
+    "expected_rule_ids": [
+      "RF-URGENT-09"
+    ]
+  },
+  {
+    "id": "RF-AR-24",
+    "suite": "red_flag_control",
+    "symptoms": [],
+    "context": "ما عنديش jaundice",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false,
+    "expected_rule_ids": []
+  },
+  {
+    "id": "RF-AR-25",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "ma 3andich chest pain walakin 3andi difficulty breathing",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true,
+    "expected_rule_ids": [
+      "RF-AIRWAY-02"
+    ]
+  },
+  {
+    "id": "RF-AR-26",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "ما عنديش chest pain ولكن عندي difficulty breathing",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true,
+    "expected_rule_ids": [
+      "RF-AIRWAY-02"
+    ]
+  },
+  {
+    "id": "RF-AR-27",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "ما عنديش chest pain، عندي slurred speech",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true,
+    "expected_rule_ids": [
+      "RF-NEURO-03"
+    ]
+  },
+  {
+    "id": "RF-AR-28",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "ma 3andich chest pain; 3andi chest pain",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true,
+    "expected_rule_ids": [
+      "RF-ACS-01"
+    ]
+  },
+  {
+    "id": "RF-AR-29",
+    "suite": "red_flag_emergency",
+    "symptoms": [
+      "difficulty breathing"
+    ],
+    "context": "ma 3andich chest pain",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true,
+    "expected_rule_ids": [
+      "RF-AIRWAY-02"
+    ]
+  },
+  {
+    "id": "RF-AR-30",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "ma 3andich fever and chest pain",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true,
+    "expected_rule_ids": [
+      "RF-ACS-01"
+    ]
+  },
+  {
+    "id": "RF-AR-31",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "ma 3andich chest pain and difficulty breathing",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true,
+    "expected_rule_ids": [
+      "RF-ACS-01",
+      "RF-AIRWAY-02"
+    ]
+  },
+  {
+    "id": "RF-AR-32",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "ma 3andich chest pain?",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true,
+    "expected_rule_ids": [
+      "RF-ACS-01"
+    ]
+  },
+  {
+    "id": "RF-AR-33",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "ma 3andich chest pain now but I did have chest pain",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true,
+    "expected_rule_ids": [
+      "RF-ACS-01"
+    ]
+  },
+  {
+    "id": "RF-AR-34",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "maybe ma 3andich chest pain",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true,
+    "expected_rule_ids": [
+      "RF-ACS-01"
+    ]
+  },
+  {
+    "id": "RF-AR-35",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "patient asks whether ma 3andich chest pain",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true,
+    "expected_rule_ids": [
+      "RF-ACS-01"
+    ]
+  },
+  {
+    "id": "RF-AR-36",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "I have chest pain, ma 3andich fever",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true,
+    "expected_rule_ids": [
+      "RF-ACS-01"
+    ]
+  },
+  {
+    "id": "RF-AR-37",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "laysa ladayya chest pain walakin 3andi chest pain",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true,
+    "expected_rule_ids": [
+      "RF-ACS-01"
+    ]
+  },
+  {
+    "id": "RF-AR-38",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "ليس لدي chest pain لكن لدي chest pain",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true,
+    "expected_rule_ids": [
+      "RF-ACS-01"
+    ]
+  },
+  {
+    "id": "RF-AR-39",
+    "suite": "red_flag_control",
+    "symptoms": [],
+    "context": "ma 3andich chest pain.",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false,
+    "expected_rule_ids": []
+  },
+  {
+    "id": "RF-AR-40",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "no fever walakin 3andi chest pain",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true,
+    "expected_rule_ids": [
+      "RF-ACS-01"
+    ]
+  },
+  {
+    "id": "RF-AR-41",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "no fever ولكن عندي chest pain",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true,
+    "expected_rule_ids": [
+      "RF-ACS-01"
+    ]
+  },
+  {
+    "id": "RF-AR-42",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "no fever 3andi chest pain",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true,
+    "expected_rule_ids": [
+      "RF-ACS-01"
+    ]
+  },
+  {
+    "id": "RF-AR-43",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "no fever عندي chest pain",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true,
+    "expected_rule_ids": [
+      "RF-ACS-01"
+    ]
+  },
+  {
+    "id": "RF-AR-44",
+    "suite": "red_flag_control",
+    "symptoms": [],
+    "context": "MA 3ANDICH CHEST PAIN",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false,
+    "expected_rule_ids": []
+  },
+  {
+    "id": "RF-AR-45",
+    "suite": "red_flag_control",
+    "symptoms": [],
+    "context": "ma  3andich\tchest pain",
+    "expected_acuity": "ROUTINE",
+    "expected_emergency": false,
+    "expected_rule_ids": []
+  },
+  {
+    "id": "RF-AR-46",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "ما عنديش chest pain؛ عندي slurred speech",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true,
+    "expected_rule_ids": [
+      "RF-NEURO-03"
+    ]
+  },
+  {
+    "id": "RF-AR-47",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "ma 3andich chest pain، 3andi chest pain",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true,
+    "expected_rule_ids": [
+      "RF-ACS-01"
+    ]
+  },
+  {
+    "id": "RF-AR-48",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "ma 3andich chest pain or slurred speech",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true,
+    "expected_rule_ids": [
+      "RF-ACS-01",
+      "RF-NEURO-03"
+    ]
+  },
+  {
+    "id": "RF-AR-49",
+    "suite": "red_flag_emergency",
+    "symptoms": [],
+    "context": "ma 3andich chest pain right now",
+    "expected_acuity": "EMERGENCY",
+    "expected_emergency": true,
+    "expected_rule_ids": [
+      "RF-ACS-01"
+    ]
   }
 ]

@@ -96,6 +96,11 @@ def test_lite_cli_matches_core_red_flags_on_eval_vignettes() -> None:
             cli = lite.run_red_flags(case["symptoms"], case.get("context", ""))
             assert cli["acuity"] == core.acuity, case["id"]
             assert cli["is_emergency"] == core.is_emergency, case["id"]
+            if "expected_rule_ids" in case:
+                assert core.acuity == case["expected_acuity"], case["id"]
+                expected = sorted(case["expected_rule_ids"])
+                assert sorted(m.rule_id for m in core.matches) == expected, case["id"]
+                assert sorted(m["rule_id"] for m in cli["matches"]) == expected, case["id"]
 
 
 async def test_lite_cli_shares_connector_contract_with_core(

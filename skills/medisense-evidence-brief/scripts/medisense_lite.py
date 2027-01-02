@@ -48,13 +48,23 @@ _NEGATION_CUE = re.compile(
 )
 _ASSERTION_BREAK = re.compile(
     r"\b(?:has|have|had|with|reports|reporting|experiencing|developed|presents\s+with|"
-    r"tiene|tengo|presenta|con|avec|pr[ée]sente)\b",
+    r"tiene|tengo|presenta|con|avec|pr[ée]sente|3andi|3indi|عندي|لدي)\b",
     re.IGNORECASE,
 )
 _SENTENCE_SPLIT = re.compile(r"[.;!?\n]")
 _CLAUSE_SPLIT = re.compile(
-    r"[.;,\n]|\bbut\b|\bhowever\b|\bexcept\b|\bthough\b|\balthough\b|\bwhile\b|"
-    r"\bpero\b|\bsin\s+embargo\b|\bmais\b|\bcependant\b|\blekin\b|\bmagar\b",
+    r"[.;,،؛\n]|\bbut\b|\bhowever\b|\bexcept\b|\bthough\b|\balthough\b|\bwhile\b|"
+    r"\bpero\b|\bsin\s+embargo\b|\bmais\b|\bcependant\b|\blekin\b|\bmagar\b|"
+    r"\b(?:walakin|ولكن|لكن)\b",
+    re.IGNORECASE,
+)
+
+# Code-switched Arabic first-person denial. Require the complete clause to be
+# an explicit denial of this one term; do not propagate Arabic cue scope to
+# coordinated symptoms, questions, uncertain statements, or unrelated text.
+_ARABIC_EXACT_DENIAL = re.compile(
+    r"^\s*(?:ma\s*(?:3andi(?:ch|sh)?|andich)|laysa\s+ladayya|"
+    r"ما\s+عندي(?:ش)?|ليس\s+لدي)\s+$",
     re.IGNORECASE,
 )
 
@@ -458,6 +468,8 @@ def _term_unnegated(text: str, term: str) -> bool:
             if _POST_NEGATION.match(clause[m.end() :]):
                 continue
             prefix = clause[: m.start()]
+            if _ARABIC_EXACT_DENIAL.fullmatch(prefix) and not clause[m.end() :].strip():
+                continue
             neg_matches = list(_NEGATION_CUE.finditer(prefix))
             if not neg_matches:
                 return True
