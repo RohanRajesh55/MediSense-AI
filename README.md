@@ -10,7 +10,7 @@
 [![Glama MCP](https://glama.ai/mcp/servers/RohanRajesh55/MediSense-AI/badges/score.svg)](https://glama.ai/mcp/servers/RohanRajesh55/MediSense-AI)
 [![MCPRush](https://img.shields.io/badge/MCPRush-MCP_Directory-0F766E?style=flat-square)](https://mcprush.com/to/medisense-clinical-medication-evidence-mcp?ref=badge)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0F766E?style=flat-square)](LICENSE)
-[![Release](https://img.shields.io/github/v/release/RohanRajesh55/MediSense-AI?style=flat-square&color=0F766E)](https://github.com/RohanRajesh55/MediSense-AI/releases/tag/v2.1.0)
+[![Release](https://img.shields.io/github/v/release/RohanRajesh55/MediSense-AI?style=flat-square&color=0F766E)](https://github.com/RohanRajesh55/MediSense-AI/releases/tag/v2.1.1)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24993317.svg)](https://doi.org/10.5281/zenodo.24993317)
 [![CI](https://img.shields.io/github/actions/workflow/status/RohanRajesh55/MediSense-AI/ci.yml?branch=main&style=flat-square)](https://github.com/RohanRajesh55/MediSense-AI/actions)
 [![Good First Issues](https://img.shields.io/github/issues/RohanRajesh55/MediSense-AI/good%20first%20issue?style=flat-square&label=good%20first%20issues&color=0F766E)](https://github.com/RohanRajesh55/MediSense-AI/issues?q=is%3Aopen+label%3A%22good+first+issue%22)
@@ -21,7 +21,7 @@
 - **Agensi Skill Marketplace:** [MediSense Evidence Brief on Agensi](https://www.agensi.io/skills/medisense-evidence-brief)
 - **Glama MCP Listing:** [https://glama.ai/mcp/servers/RohanRajesh55/MediSense-AI](https://glama.ai/mcp/servers/RohanRajesh55/MediSense-AI)
 - **MCPRush MCP Listing:** [https://mcprush.com/rohanrajesh55/medisense-clinical-medication-evidence-mcp](https://mcprush.com/rohanrajesh55/medisense-clinical-medication-evidence-mcp)
-- **Skill ZIP Release (`v2.1.0`):** [medisense-evidence-brief.zip](https://github.com/RohanRajesh55/MediSense-AI/releases/tag/v2.1.0)
+- **Skill ZIP Release (`v2.1.1`):** [medisense-evidence-brief.zip](https://github.com/RohanRajesh55/MediSense-AI/releases/tag/v2.1.1)
 - **Zenodo Archive (`v2.1.0` DOI):** [10.5281/zenodo.24993317](https://doi.org/10.5281/zenodo.24993317) (All versions: [10.5281/zenodo.24993316](https://doi.org/10.5281/zenodo.24993316))
 
 <p align="center">

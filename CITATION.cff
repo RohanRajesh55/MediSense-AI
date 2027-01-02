@@ -7,9 +7,9 @@ authors:
     given-names: "Rohan"
     family-names: "Rajesh"
 license: MIT
-version: "2.1.0"
-date-released: "2026-12-09"
-doi: "10.5281/zenodo.24993317"
+version: "2.1.1"
+date-released: "2027-01-02"
+doi: "10.5281/zenodo.24993316"
 identifiers:
   - type: doi
     value: "10.5281/zenodo.24993317"

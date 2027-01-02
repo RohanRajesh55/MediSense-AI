@@ -208,7 +208,7 @@ export default {
 
     try {
       if (request.method === "GET" && pathname === "/healthz") {
-        return json({ status: "ok", version: "2.1.0" }, 200, requestId);
+        return json({ status: "ok", version: "2.1.1" }, 200, requestId);
       }
 
       if (request.method === "GET" && (pathname === "/readyz" || pathname === "/api/v1/health")) {
@@ -219,14 +219,14 @@ export default {
           return json(
             {
               status: "ok",
-              version: "2.1.0",
+              version: "2.1.1",
               cache: { active_entries: Number(cacheCount?.cnt ?? 0) },
             },
             200,
             requestId,
           );
         } catch {
-          return json({ status: "ok", version: "2.1.0", cache: { active_entries: 0 } }, 200, requestId);
+          return json({ status: "ok", version: "2.1.1", cache: { active_entries: 0 } }, 200, requestId);
         }
       }
 
